@@ -26,7 +26,8 @@ export class GuidanceStore {
 
   /** Snapshot starts at REVISION 1 with the dispatch-time guidance ([] when absent). */
   open(jobId: string, guidance: GuidanceItem[] | undefined): void {
-    this.jobs.set(jobId, { revision: 1, items: guidance ?? [], lastReadRevision: 1 });
+    // Defensive copy: callers keep their arrays; the stored snapshot is isolated.
+    this.jobs.set(jobId, { revision: 1, items: (guidance ?? []).map((i) => ({ ...i })), lastReadRevision: 1 });
   }
 
   /**
@@ -39,7 +40,7 @@ export class GuidanceStore {
     if (!entry) return null;
     if (renderGuidance(items) === renderGuidance(entry.items)) return entry.revision;
     entry.revision += 1;
-    entry.items = items;
+    entry.items = items.map((i) => ({ ...i }));
     return entry.revision;
   }
 
@@ -54,7 +55,7 @@ export class GuidanceStore {
     if (!entry) return undefined;
     const changed = entry.revision !== entry.lastReadRevision;
     entry.lastReadRevision = entry.revision;
-    return { revision: entry.revision, items: entry.items, changed };
+    return { revision: entry.revision, items: entry.items.map((i) => ({ ...i })), changed };
   }
 
   close(jobId: string): void {

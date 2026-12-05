@@ -92,4 +92,43 @@ describe('GuidanceStore', () => {
     expect(store.update(B, other)).toBe(2);
     expect(store.read(A)!.items).toEqual(items);
   });
+
+  it('mutating the array passed to open() does not change the stored snapshot', () => {
+    const store = new GuidanceStore();
+    const handed: GuidanceItem[] = [{ label: 'ADR-7', text: 'use the envelope helper' }];
+    store.open(A, handed);
+    handed.push({ text: 'sneaky mutation' });
+    expect(store.read(A)!.items).toEqual(items);
+    expect(store.update(A, [])).toBe(2);
+  });
+
+  it('mutating the returned read items does not change a subsequent read (snapshot isolation)', () => {
+    const store = new GuidanceStore();
+    const source: GuidanceItem[] = [{ label: 'ADR-7', text: 'use the envelope helper' }];
+    store.open(A, source);
+    const first = store.read(A)!;
+    first.items.push({ text: 'sneaky mutation' });
+    first.items[0]!.text = 'tampered';
+    const second = store.read(A)!;
+    expect(second.items).toEqual([{ label: 'ADR-7', text: 'use the envelope helper' }]);
+    expect(store.update(A, [])).toBe(2);
+  });
+
+  it('A→B→A content still bumps: revision is monotonic, next read reports changed', () => {
+    const store = new GuidanceStore();
+    store.open(A, items);
+    expect(store.update(A, other)).toBe(2);
+    expect(store.update(A, [{ label: 'ADR-7', text: 'use the envelope helper' }])).toBe(3);
+    const snap = store.read(A)!;
+    expect(snap.revision).toBe(3);
+    expect(snap.changed).toBe(true);
+  });
+
+  it('re-open() of the same job id resets the snapshot to revision 1', () => {
+    const store = new GuidanceStore();
+    store.open(A, items);
+    store.update(A, other);
+    store.open(A, undefined);
+    expect(store.read(A)).toEqual({ revision: 1, items: [], changed: false });
+  });
 });
