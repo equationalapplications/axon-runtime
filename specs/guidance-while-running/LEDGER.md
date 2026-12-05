@@ -1,7 +1,7 @@
 # LEDGER — guidance-while-running (PR #60)
 
 **Spec:** [spec.md](./spec.md) r3.2 (APPROVED 2026-12-05) · **Plan:** [plan.md](./plan.md) (Tasks 1–10)
-**In flight:** Task 6 (server route + worker wiring) dispatched.
+**In flight:** Task 7 (client HTTP method) dispatched.
 
 One checkbox per plan task; ticked only after that task's verification passes (controller-run gates + review disposition). Evidence link per tick.
 
@@ -10,7 +10,7 @@ One checkbox per plan task; ticked only after that task's verification passes (c
 - [x] Task 3: Pool wiring — open at submit, close on settle (D5/D11/D13) — commit `4eeaf52` + fold `8dd9d64`; controller gates green (282 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.008); both MINORs folded (prepare-window coverage + items pin), 1 NIT declined (plan-mandated harness shape)
 - [x] Task 4: Adapter — name dispatch, `get_guidance` tool, tools array, system-prompt sentence (D1/D3/D6/D12) — commit `0bc766e`; controller gates green (295 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.007); both MINORs adjudicated ACCEPTED-transient (wired by Tasks 5/6 in this same PR); D3 behavior change noted as spec-intended
 - [x] Task 5: LocalExecutor wiring — reader + flag-dependent harness version (D8/D11) — commits `7cc63dd` + folds `331e76d`/fold2; controller gates green (298 tests, typecheck+build rc0); T1.5 Haiku depth-high: REQUEST CHANGES -> 1 MINOR fixed (unopened-job fallback + discriminating test), 1 MAJOR adjudicated accepted-transient (worker wiring = Task 6, this same PR; flag-driven version is D8's letter)
-- [ ] Task 6: Server route + worker wiring (D2/D4/D9)
+- [x] Task 6: Server route + worker wiring (D2/D4/D9) — commit `780aac9` + fold; controller gates green (308 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.011); 2 test-side MINORs folded (dispatch-202 assert + harness teardown); resolves Task 5's MAJOR (worker wiring) in-tree
 - [ ] Task 7: Client HTTP method (D10)
 - [ ] Task 8: CLI `update-guidance` subcommand with arg-parse mutual exclusion (D10 owner amendment)
 - [ ] Task 9: README updates (investigation §7 + D13)
