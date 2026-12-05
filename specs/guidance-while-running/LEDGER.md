@@ -1,7 +1,7 @@
 # LEDGER — guidance-while-running (PR #60)
 
 **Spec:** [spec.md](./spec.md) r3.2 (APPROVED 2026-12-05) · **Plan:** [plan.md](./plan.md) (Tasks 1–10)
-**In flight:** Task 9 (README) dispatched.
+**In flight:** Task 10 (#59 Status flip) dispatched — final implementer task.
 
 One checkbox per plan task; ticked only after that task's verification passes (controller-run gates + review disposition). Evidence link per tick.
 
@@ -13,5 +13,5 @@ One checkbox per plan task; ticked only after that task's verification passes (c
 - [x] Task 6: Server route + worker wiring (D2/D4/D9) — commit `780aac9` + fold; controller gates green (308 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.011); 2 test-side MINORs folded (dispatch-202 assert + harness teardown); resolves Task 5's MAJOR (worker wiring) in-tree
 - [x] Task 7: Client HTTP method (D10) — commit `e2823f9` + fold; controller gates green (313 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.005); 1 MINOR folded (non-JSON error-body guard, RED-verified)
 - [x] Task 8: CLI `update-guidance` subcommand with arg-parse mutual exclusion (D10 owner amendment) — commit `1f0fcea` + fold; controller gates green (318 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.004); MINOR adjudicated: filename kept (plan-mandated) + scope comment; action-mock tests = documented follow-up
-- [ ] Task 9: README updates (investigation §7 + D13)
+- [x] Task 9: README updates (investigation §7 + D13) — commit `9100212`; controller-inspected (docs-only, plan's verification clause): all 5 plan edits verbatim + correct placement, renumbering clean, invariants 6+8 confirmed; gates re-run rc0 (318 tests); no paid rung per docs-only clause
 - [ ] Task 10: Carry the missed step-8 cleanup — guidance-in-job spec Status flip (issue #59)
