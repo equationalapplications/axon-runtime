@@ -1,11 +1,11 @@
 # LEDGER — guidance-while-running (PR #60)
 
 **Spec:** [spec.md](./spec.md) r3.2 (APPROVED 2026-12-05) · **Plan:** [plan.md](./plan.md) (Tasks 1–10)
-**In flight:** baseline gates running; no task dispatched yet.
+**In flight:** Task 2 (GuidanceStore) dispatched.
 
 One checkbox per plan task; ticked only after that task's verification passes (controller-run gates + review disposition). Evidence link per tick.
 
-- [ ] Task 1: Deploy config field `mid_job_guidance` (D2)
+- [x] Task 1: Deploy config field `mid_job_guidance` (D2) — commit `143b667`; controller gates green (24 files check: 23→23, 262 tests, typecheck+build rc0); T1.5 Haiku depth-high rung: APPROVE WITH NITS ($0.006), sole MINOR adjudicated ACCEPTED-transient (doc comment states end-state; wired by Tasks 3/4/6 in this same PR)
 - [ ] Task 2: GuidanceStore service (D5/D6 snapshot + revision/marker semantics)
 - [ ] Task 3: Pool wiring — open at submit, close on settle (D5/D11/D13)
 - [ ] Task 4: Adapter — name dispatch, `get_guidance` tool, tools array, system-prompt sentence (D1/D3/D6/D12)
