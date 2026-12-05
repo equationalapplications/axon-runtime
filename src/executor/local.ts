@@ -1,6 +1,7 @@
 import type { DeployConfig } from '../config/deploy.js';
 import type { JobRequest } from '../contract/schema.js';
-import { HARNESS_VERSION, HarnessAdapter } from '../harness/adapter.js';
+import { HARNESS_VERSION, HARNESS_VERSION_WITH_GUIDANCE, HarnessAdapter } from '../harness/adapter.js';
+import type { GuidanceStore } from '../service/guidance-store.js';
 import type { Executor, RunResult, Workspace } from './types.js';
 import { WorkspaceManager } from './workspace.js';
 
@@ -14,6 +15,8 @@ export class LocalExecutor implements Executor {
       fetchImpl?: typeof fetch;
       /** Called after each completed harness step with the running cost. */
       onStep?: (jobId: string, step: number, costUsd: number) => void;
+      /** Present only on mid_job_guidance nodes; the executor resolves the per-job reader (spec D11). */
+      guidanceStore?: GuidanceStore;
     } = {},
   ) {
     this.workspaces = new WorkspaceManager(cfg.home);
@@ -32,10 +35,15 @@ export class LocalExecutor implements Executor {
     signal.addEventListener('abort', forward, { once: true });
 
     let breachedCap = false;
+    const readGuidance =
+      this.cfg.midJobGuidance && this.deps.guidanceStore
+        ? () => this.deps.guidanceStore!.read(job.job_id) ?? { revision: 0, items: [], changed: false }
+        : undefined;
     const adapter = new HarnessAdapter({
       endpoint: this.cfg.endpoint,
       extraSystemPrompt: this.cfg.extraSystemPrompt,
       fetchImpl: this.deps.fetchImpl,
+      readGuidance,
       onStep: (step, costUsd) => {
         this.deps.onStep?.(job.job_id, step, costUsd);
         if (costUsd > job.constraints.max_spend_usd) {
@@ -59,7 +67,7 @@ export class LocalExecutor implements Executor {
         costUsd: outcome.costUsd,
         modelId: outcome.modelId,
         endpointBaseUrl: this.cfg.endpoint.baseUrl,
-        harnessVersion: HARNESS_VERSION,
+        harnessVersion: this.cfg.midJobGuidance ? HARNESS_VERSION_WITH_GUIDANCE : HARNESS_VERSION,
       };
     } finally {
       signal.removeEventListener('abort', forward);

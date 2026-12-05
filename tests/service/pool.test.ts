@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { JobPool, errorDetailFor } from '../../src/service/pool.js';
+import { GuidanceStore } from '../../src/service/guidance-store.js';
 import { JobStore } from '../../src/state/store.js';
 import { BudgetGuard } from '../../src/harness/budget.js';
 import { FakeExecutor } from '../../src/executor/fake.js';
@@ -17,7 +18,7 @@ const cfg: DeployConfig = {
   repoAllowlist: ['repo'],
   ceilings: { max_harness_steps: 40, timeout_seconds: 1800, max_spend_usd: 2 },
   nodeDailySpendUsd: 20,
-  maxGoalBytes: 1024, maxContextBytes: 1024, maxGuidanceBytes: 1024, maxInlinePatchBytes: 1024, artifactTtlDays: 7,
+  maxGoalBytes: 1024, maxContextBytes: 1024, maxGuidanceBytes: 1024, maxInlinePatchBytes: 1024, artifactTtlDays: 7, midJobGuidance: false,
   endpoint: { baseUrl: 'https://x/v1', model: 'm', apiKey: 'k' },
 };
 
@@ -61,7 +62,7 @@ class BlockingExecutor implements Executor {
   finish(): void { this.release(); }
 }
 
-function makePool(executor: Executor, over: Partial<DeployConfig> = {}) {
+function makePool(executor: Executor, over: Partial<DeployConfig> = {}, guidanceStore?: GuidanceStore) {
   const store = new JobStore(join(mkdtempSync(join(tmpdir(), 'axon-pool-')), 'jobs.db'));
   const artifacts = new ArtifactStore(mkdtempSync(join(tmpdir(), 'axon-pool-art-')));
   const merged = { ...cfg, ...over };
@@ -69,7 +70,8 @@ function makePool(executor: Executor, over: Partial<DeployConfig> = {}) {
   return {
     store,
     artifacts,
-    pool: new JobPool({ cfg: merged, store, executor, budget, artifacts, runtimeVersion: '0.1.0' }),
+    guidanceStore,
+    pool: new JobPool({ cfg: merged, store, executor, budget, artifacts, runtimeVersion: '0.1.0', guidanceStore }),
   };
 }
 
@@ -354,5 +356,77 @@ describe('JobPool interrupted recovery (M1)', () => {
     expect(env).toBeDefined();
     expect(env!.status).toBe('interrupted');
     expect(env!.telemetry).toBeNull();
+  });
+});
+
+describe('JobPool guidance-store lifecycle', () => {
+  it('opens the snapshot at submit with the dispatch-time guidance', async () => {
+    const gs = new GuidanceStore();
+    const h = makePool(new FakeExecutor(), {}, gs);
+    h.pool.submit(body(A, { guidance: [{ text: 'prefer vitest mocks' }] } as Partial<JobRequest>));
+    expect(gs.read(A)).toMatchObject({ revision: 1, changed: false });
+    expect(gs.read(A)?.items).toEqual([{ text: 'prefer vitest mocks' }]);
+    await h.pool.drain();
+  });
+
+  it('closes the snapshot when the job settles (push after settle → null)', async () => {
+    const gs = new GuidanceStore();
+    const h = makePool(new FakeExecutor(), {}, gs);
+    h.pool.submit(body(A));
+    await h.pool.drain();
+    expect(gs.read(A)).toBeUndefined();
+    expect(gs.update(A, [])).toBeNull();
+  });
+
+  it('a push is accepted while the job runs, including during prepare (D13)', async () => {
+    const gs = new GuidanceStore();
+    const blocking = new BlockingExecutor();
+    const h = makePool(blocking, {}, gs);
+    h.pool.submit(body(A));
+    await blocking.started;
+    expect(gs.update(A, [{ text: 'mid-job update' }])).toBe(2);
+    blocking.finish();
+    await h.pool.drain();
+  });
+
+  it('a push is accepted while prepare() is still pending (D13 — store open is at submit)', async () => {
+    class PrepareBlockingExecutor implements Executor {
+      readonly kind = 'fake' as const;
+      readonly prepared: Promise<void>;
+      private resolvePrepared!: () => void;
+      private release!: () => void;
+      private gate = new Promise<void>((r) => { this.release = r; });
+
+      constructor() {
+        this.prepared = new Promise<void>((r) => { this.resolvePrepared = r; });
+      }
+
+      async prepare(job: JobRequest): Promise<Workspace> {
+        this.resolvePrepared();
+        await this.gate;
+        return { jobId: job.job_id, dir: null };
+      }
+
+      async run(_ws: Workspace, job: JobRequest): Promise<RunResult> {
+        return {
+          output: job.output, patch: null, summary: 'blocked',
+          exitReason: 'completed', harnessSteps: 1, tokensIn: 0, tokensOut: 0,
+          costUsd: 0, modelId: 'fake', endpointBaseUrl: 'fake://local', harnessVersion: 'fake',
+        };
+      }
+
+      async teardown(): Promise<void> {}
+      finish(): void { this.release(); }
+    }
+
+    const gs = new GuidanceStore();
+    const slow = new PrepareBlockingExecutor();
+    const h = makePool(slow, {}, gs);
+    h.pool.submit(body(A));
+    await slow.prepared;
+    // prepare() has started but not returned; the store entry already exists.
+    expect(gs.update(A, [{ text: 'during prepare' }])).toBe(2);
+    slow.finish();
+    await h.pool.drain();
   });
 });

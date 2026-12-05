@@ -29,6 +29,8 @@ const FileSchema = z
     max_guidance_bytes: z.number().int().positive().default(DEFAULT_MAX_GUIDANCE_BYTES),
     max_inline_patch_bytes: z.number().int().positive().default(1_048_576),
     artifact_ttl_days: z.number().int().positive().default(7),
+    /** Opt-in: expose the get_guidance read-only tool and the guidance push route on this node. */
+    mid_job_guidance: z.boolean().default(false),
     /** Operator-owned addendum appended to the built-in worker system prompt. */
     extra_system_prompt: z
       .string()
@@ -63,6 +65,7 @@ export interface DeployConfig {
   maxGuidanceBytes: number;
   maxInlinePatchBytes: number;
   artifactTtlDays: number;
+  midJobGuidance: boolean;
   extraSystemPrompt?: string;
   endpoint: {
     baseUrl: string;
@@ -95,6 +98,7 @@ export function loadDeployConfig(path: string, env: NodeJS.ProcessEnv): DeployCo
     maxGuidanceBytes: parsed.max_guidance_bytes,
     maxInlinePatchBytes: parsed.max_inline_patch_bytes,
     artifactTtlDays: parsed.artifact_ttl_days,
+    midJobGuidance: parsed.mid_job_guidance,
     extraSystemPrompt: parsed.extra_system_prompt,
     endpoint: {
       baseUrl: parsed.endpoint.base_url,

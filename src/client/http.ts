@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { CONTRACT_VERSION, EnvelopeSchema, type Envelope, type JobRequest } from '../contract/schema.js';
 import type { SubmitResult } from '../contract/schema.js';
+import type { GuidanceItem } from '../contract/schema.js';
 
 export type { SubmitResult };
+
+export type GuidancePushResult =
+  | { stored: true }
+  | { stored: false; reason: string };
 
 /**
  * Thrown when a terminal (non-'running') response body fails envelope schema
@@ -112,6 +117,36 @@ export class AxonClient {
 
   async cancel(jobId: string): Promise<boolean> {
     return (await this.call(`/jobs/${jobId}/cancel`, { method: 'POST' })).status === 202;
+  }
+
+  /**
+   * Push updated standing guidance to a running job (spec D10). The result
+   * field is `stored` because a 202 means STORED, never read (spec D13 /
+   * invariant 8). A 404 (flag-off node) is an unexpected status: the caller
+   * must see it, never swallow it.
+   */
+  async updateGuidance(jobId: string, guidance: GuidanceItem[]): Promise<GuidancePushResult> {
+    const res = await this.call(`/jobs/${jobId}/guidance`, {
+      method: 'POST',
+      body: JSON.stringify({ guidance }),
+    });
+    if (res.status === 202) return { stored: true };
+    if (res.status === 400 || res.status === 409) {
+      let reason: string | undefined;
+      try {
+        const parsed: unknown = await res.json();
+        if (parsed !== null && typeof parsed === 'object') {
+          const body = parsed as { reason?: unknown; error?: unknown };
+          if (typeof body.reason === 'string') reason = body.reason;
+          else if (typeof body.error === 'string') reason = body.error;
+        }
+      } catch {
+        // non-JSON body (e.g. a proxy's HTML error page) — use the fallback reason
+      }
+      return { stored: false, reason: reason ?? `unexpected ${res.status} body` };
+    }
+    throw new Error(`axon: unexpected ${res.status} pushing guidance to job ${jobId}` +
+      (res.status === 404 ? ' (mid_job_guidance not enabled on the node, or an older runtime)' : ''));
   }
 
   async nodeinfo(): Promise<NodeInfo> {

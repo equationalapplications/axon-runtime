@@ -11,7 +11,7 @@ import { JobStore } from '../../src/state/store.js';
 import { BudgetGuard } from '../../src/harness/budget.js';
 import { FakeExecutor } from '../../src/executor/fake.js';
 import type { DeployConfig } from '../../src/config/deploy.js';
-import { CONTRACT_VERSION, type JobRequest } from '../../src/contract/schema.js';
+import { CONTRACT_VERSION, type GuidanceItem, type JobRequest } from '../../src/contract/schema.js';
 
 let app: FastifyInstance;
 let client: AxonClient;
@@ -30,7 +30,7 @@ beforeEach(async () => {
     nodeId: 'n1', home, bearerToken: 'tok', maxConcurrentJobs: 2, repoAllowlist: ['repo'],
     ceilings: { max_harness_steps: 40, timeout_seconds: 1800, max_spend_usd: 2 },
     nodeDailySpendUsd: 20,
-    maxGoalBytes: 1024, maxContextBytes: 1024, maxGuidanceBytes: 1024, maxInlinePatchBytes: 1024, artifactTtlDays: 7,
+    maxGoalBytes: 1024, maxContextBytes: 1024, maxGuidanceBytes: 1024, maxInlinePatchBytes: 1024, artifactTtlDays: 7, midJobGuidance: false,
     endpoint: { baseUrl: 'https://x/v1', model: 'm', apiKey: 'test-endpoint-key' },
   };
   const store = new JobStore(join(home, 'jobs.db'));
@@ -166,5 +166,62 @@ describe('AxonClient contract mismatch handling', () => {
       /node contract_version 3, client contract_version 3(?!.*lockstep)/s,
     );
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+const items: GuidanceItem[] = [{ label: 'ADR-7', text: 'use the envelope helper' }];
+
+describe('updateGuidance', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('POSTs the wrapped body to /jobs/:id/guidance and reports stored on 202', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, init: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return new Response(JSON.stringify({ job_id: 'j1', status: 'updated' }), { status: 202 });
+    }));
+    const c = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });
+    expect(await c.updateGuidance('j1', items)).toEqual({ stored: true });
+    expect(calls[0].url).toBe('https://node.example/jobs/j1/guidance');
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({ guidance: items });
+    expect((calls[0].init.headers as Record<string, string>).authorization).toBe('Bearer tok');
+  });
+
+  it('maps 400 with a reason to stored:false with that reason', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ job_id: 'j1', status: 'rejected', reason: 'limit_exceeded' }), { status: 400 }),
+    ));
+    const c = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });
+    expect(await c.updateGuidance('j1', items)).toEqual({ stored: false, reason: 'limit_exceeded' });
+  });
+
+  it('maps 409 to stored:false with the error string', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ error: 'job is not running' }), { status: 409 }),
+    ));
+    const c = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });
+    expect(await c.updateGuidance('j1', items)).toEqual({ stored: false, reason: 'job is not running' });
+  });
+
+  it('maps a NON-JSON 400 body (proxy HTML page) to stored:false with the fallback reason', async () => {
+    vi.stubGlobal('fetch', (async () =>
+      new Response('<html>bad gateway</html>', { status: 400 })
+    ) as unknown as typeof fetch);
+    const c2 = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });
+    expect(await c2.updateGuidance('j1', items)).toEqual({ stored: false, reason: 'unexpected 400 body' });
+  });
+
+  it('maps a JSON-null 409 body to stored:false with the fallback reason', async () => {
+    vi.stubGlobal('fetch', (async () =>
+      new Response('null', { status: 409 })
+    ) as unknown as typeof fetch);
+    const c3 = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });
+    expect(await c3.updateGuidance('j1', items)).toEqual({ stored: false, reason: 'unexpected 409 body' });
+  });
+
+  it('throws on an unexpected status (e.g. 404 flag-off node — no silent loss)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    const c = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });
+    await expect(c.updateGuidance('j1', items)).rejects.toThrow(/unexpected 404/);
   });
 });

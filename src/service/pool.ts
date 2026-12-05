@@ -4,6 +4,7 @@ import { EnvelopeSchema, CONTRACT_VERSION, type Envelope, type ExitReason, type 
 import type { Executor, RunResult, Workspace } from '../executor/types.js';
 import type { BudgetGuard } from '../harness/budget.js';
 import type { ArtifactStore } from './artifacts.js';
+import type { GuidanceStore } from './guidance-store.js';
 import type { JobStore } from '../state/store.js';
 import { validateJob } from './validate.js';
 
@@ -16,6 +17,8 @@ export interface PoolOptions {
   budget: BudgetGuard;
   artifacts: ArtifactStore;
   runtimeVersion: string;
+  /** Present only on nodes with mid_job_guidance enabled (spec D2/D11). */
+  guidanceStore?: GuidanceStore;
 }
 
 interface Running {
@@ -66,7 +69,11 @@ export class JobPool {
     const controller = new AbortController();
     const done = this.execute(job, controller.signal);
     this.running.set(job.job_id, { controller, done });
-    void done.finally(() => this.running.delete(job.job_id));
+    this.opts.guidanceStore?.open(job.job_id, job.guidance);
+    void done.finally(() => {
+      this.opts.guidanceStore?.close(job.job_id);
+      this.running.delete(job.job_id);
+    });
     return { job_id: job.job_id, status: 'accepted' };
   }
 

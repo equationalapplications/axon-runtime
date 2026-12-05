@@ -3,6 +3,13 @@ import type { GuidanceItem } from './schema.js';
 /** The line that closes the rendered guidance block. Item text must never contain it. */
 export const GUIDANCE_END_LINE = '=== End of standing guidance ===';
 
+/** One read-only snapshot view handed to the adapter's get_guidance tool (spec D5/D6). */
+export interface GuidanceRead {
+  revision: number;
+  items: GuidanceItem[];
+  changed: boolean;
+}
+
 /** Single source of truth for the guidance cap default (deploy.ts schema + CLI warning). */
 export const DEFAULT_MAX_GUIDANCE_BYTES = 3072;
 

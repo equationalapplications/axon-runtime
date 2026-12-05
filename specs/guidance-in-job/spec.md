@@ -1,7 +1,7 @@
 # Spec — a guidance block the worker is shown word for word
 
 **Date:** 2026-11-13
-**Status:** APPROVED by owner 2026-11-13; implementation on this same PR, in review (spec ladder complete — see trail below)
+**Status:** IMPLEMENTED — merged as PR #52, released in 1.4.0 (owner-approved step-8 cleanup carry, issue #59; link/close #59 on the step-2 PR merge)
 **Branch:** `feat/issue50-guidance-in-job`
 **Issue:** equationalapplications/axon-runtime#50
 **Backbone:** [investigation.md](./investigation.md) (Step 0 converged: Opus $0.54 RC → all findings folded → Fable $2.12 RC → all findings verified and folded; 0 open BLOCKER/MAJOR)

@@ -6,11 +6,14 @@ import { GuidanceItemSchema, type GuidanceItem } from '../contract/schema.js';
 import { MAX_GUIDANCE_ITEMS } from '../contract/guidance.js';
 
 /**
- * Client-side pre-flight for `dispatch --guidance-file`: reads and validates
- * the guidance file BEFORE any network call, raising a clear, named error that
- * spells out every content rule (including the no-leading-"- " and
- * closing-delimiter rules). Warns when the file exceeds the 3,072-byte default
- * cap — the node's own max_guidance_bytes has the final say at submit time.
+ * Client-side pre-flight for guidance files — reused by BOTH callers:
+ * `dispatch --guidance-file` (submit-time validation) and
+ * `update-guidance --guidance-file` (pre-push validation). Reads and validates
+ * the file BEFORE any network call, raising a clear, named error that spells
+ * out every content rule (including the no-leading-"- " and closing-delimiter
+ * rules). Warns when the file exceeds the 3,072-byte default cap — the node's
+ * own max_guidance_bytes has the final say (dispatch admission and push
+ * validation alike).
  */
 export function loadGuidanceFile(path: string): GuidanceItem[] {
   let raw: unknown;
@@ -36,7 +39,7 @@ export function loadGuidanceFile(path: string): GuidanceItem[] {
   const bytes = guidanceBytes(parsed.data);
   if (bytes > DEFAULT_MAX_GUIDANCE_BYTES) {
     console.warn(`axon: warning: guidance in ${path} is ${bytes} bytes, over the ${DEFAULT_MAX_GUIDANCE_BYTES}-byte default cap; ` +
-      'submit will be rejected unless the node raised max_guidance_bytes');
+      'the node will reject it unless it raised max_guidance_bytes');
   }
   return parsed.data;
 }

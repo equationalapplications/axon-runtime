@@ -4,6 +4,7 @@ import { Command } from 'commander';
 import { AxonClient } from './http.js';
 import { loadGuidanceFile } from './guidance-file.js';
 import { buildDispatchJob } from './dispatch-job.js';
+import { parseUpdateGuidanceArgs, runUpdateGuidance } from './update-guidance.js';
 import { Ledger } from '../controller/ledger.js';
 import type { JobRequest } from '../contract/schema.js';
 
@@ -97,6 +98,21 @@ program
     if (!nodeId) throw new Error(`axon: ledger has no node for job ${opts.job}`);
     const { client } = clientFor(nodeId, globals.nodes);
     console.log(JSON.stringify({ cancelled: await client.cancel(opts.job) }));
+  });
+
+program
+  .command('update-guidance')
+  .description('push updated standing guidance to a running job (stored, not guaranteed read)')
+  .requiredOption('--job <job_id>')
+  .option('--guidance-file <path>', 'JSON file of guidance items [{ label?, text }]')
+  .option('--clear', 'wipe the job\'s standing guidance with an empty snapshot', false)
+  .action(async (opts) => {
+    const globals = program.opts();
+    const guidance = parseUpdateGuidanceArgs(opts); // named parse errors; no network before this passes
+    await runUpdateGuidance(
+      { ledgerPath: globals.ledger, jobId: opts.job, guidance },
+      (nodeId) => clientFor(nodeId, globals.nodes),
+    );
   });
 
 program
