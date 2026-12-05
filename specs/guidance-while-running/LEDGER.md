@@ -1,7 +1,7 @@
 # LEDGER — guidance-while-running (PR #60)
 
 **Spec:** [spec.md](./spec.md) r3.2 (APPROVED 2026-12-05) · **Plan:** [plan.md](./plan.md) (Tasks 1–10)
-**In flight:** ALL 10 TASKS COMPLETE + stage close COMPLETE (T1.5 fresh-full, Opus high, Fable high + 2 deltas: REQUEST CHANGES → APPROVE). Head `0d6a791`, CI 4/4 green, PR ready-for-review — awaiting owner's final word to merge. CodeRabbit gauntlet pending.
+**DONE.** Merged 2026-12-05 as merge commit `208ff88` (PR #60, owner word received); #59 closed (completed); **v1.6.0 released** (GitHub release + npm `axon-runtime@1.6.0` with provenance; Release workflow green). CodeRabbit review (7 MINORs) folded at `dcd340d` + disposition comment 7443449544. Lane closed.
 
 One checkbox per plan task; ticked only after that task's verification passes (controller-run gates + review disposition). Evidence link per tick.
 
