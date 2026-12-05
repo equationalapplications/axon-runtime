@@ -178,13 +178,17 @@ describe('guidance push route (flag OFF, D2/D9)', () => {
 });
 
 describe('guidance push route (flag ON, D4/D5)', () => {
-  beforeEach(() => buildHarness(true, new BlockingExecutor()));
+  beforeEach(async () => {
+    if (app) await app.close(); // the outer flag-off beforeEach leaked its harness
+    buildHarness(true, new BlockingExecutor());
+  });
 
   async function startRunningJob(id: string, guidance?: unknown): Promise<void> {
-    await app.inject({
+    const res = await app.inject({
       method: 'POST', url: '/jobs', headers: auth,
       payload: { ...jobBody, job_id: id, output: 'report', ...(guidance !== undefined ? { guidance } : {}) },
     });
+    expect(res.statusCode).toBe(202); // a rejected dispatch must fail HERE, not as a started-timeout
     await blocking.started; // the job is now provably inside run()
   }
 
