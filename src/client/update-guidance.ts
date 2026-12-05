@@ -1,4 +1,5 @@
 import { loadGuidanceFile } from './guidance-file.js';
+import { Ledger } from '../controller/ledger.js';
 import type { GuidanceItem } from '../contract/schema.js';
 
 export interface UpdateGuidanceArgs {
@@ -52,18 +53,15 @@ type UpdateGuidanceClient = { updateGuidance(jobId: string, guidance: GuidanceIt
 /**
  * The update-guidance action body, extracted for testability (spec r3.2 test
  * list: --job convention, ledger node resolution, exit codes). The ledger
- * lookup is REAL; the client is resolved through `resolveClient` (production
- * wires cli.ts's clientFor). Throws BEFORE any network call when the ledger
- * has no node for the job.
+ * lookup is REAL; the client is resolved through the REQUIRED `resolveClient`
+ * (production wires cli.ts's clientFor). Throws BEFORE any network call when
+ * the ledger has no node for the job.
  */
 export async function runUpdateGuidance(
   deps: RunUpdateGuidanceDeps,
+  resolveClient: (nodeId: string) => { client: UpdateGuidanceClient },
   io: RunUpdateGuidanceIo = defaultIo,
-  resolveClient: (nodeId: string) => { client: UpdateGuidanceClient } = () => {
-    throw new Error('axon: runUpdateGuidance requires a resolveClient in production wiring');
-  },
 ): Promise<void> {
-  const { Ledger } = await import('../controller/ledger.js');
   const nodeId = new Ledger(deps.ledgerPath).nodeFor(deps.jobId);
   if (!nodeId) throw new Error(`axon: ledger has no node for job ${deps.jobId}`);
   const { client } = resolveClient(nodeId);

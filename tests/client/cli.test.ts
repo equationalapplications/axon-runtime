@@ -73,8 +73,8 @@ describe('runUpdateGuidance (action body: --job, node resolution, exit codes)', 
     const client = { updateGuidance: vi.fn(async (_j: string) => ({ stored: true } as const)) };
     await runUpdateGuidance(
       { ledgerPath, jobId, guidance: [{ text: 'x' }] },
-      { out: (l) => out.push(l), err: (l) => err.push(l), setExitCode: (c) => { exitCode = c; } },
       () => ({ client }),
+      { out: (l) => out.push(l), err: (l) => err.push(l), setExitCode: (c) => { exitCode = c; } },
     );
     expect(client.updateGuidance).toHaveBeenCalledWith(jobId, [{ text: 'x' }]);
     expect(out.join('')).toContain('"status": "updated"');
@@ -89,8 +89,8 @@ describe('runUpdateGuidance (action body: --job, node resolution, exit codes)', 
     const client = { updateGuidance: vi.fn(async () => ({ stored: false, reason: 'limit_exceeded' } as const)) };
     await runUpdateGuidance(
       { ledgerPath, jobId, guidance: [{ text: 'x' }] },
-      { out: () => undefined, err: (l) => err.push(l), setExitCode: (c) => { exitCode = c; } },
       () => ({ client }),
+      { out: () => undefined, err: (l) => err.push(l), setExitCode: (c) => { exitCode = c; } },
     );
     expect(err.join('')).toContain('"status": "rejected"');
     expect(err.join('')).toContain('limit_exceeded');
@@ -103,7 +103,6 @@ describe('runUpdateGuidance (action body: --job, node resolution, exit codes)', 
     await expect(
       runUpdateGuidance(
         { ledgerPath, jobId: newJobId(), guidance: [] },
-        undefined,
         () => ({ client }),
       ),
     ).rejects.toThrow(/ledger has no node/);

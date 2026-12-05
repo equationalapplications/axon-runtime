@@ -4,7 +4,7 @@ import { DEFAULT_MAX_RETRIES, DEFAULT_REQUEST_TIMEOUT_MS, type DeployConfig } fr
 import type { ExitReason, JobRequest } from '../contract/schema.js';
 import { renderGuidance } from '../contract/guidance.js';
 import type { Workspace } from '../executor/types.js';
-import type { GuidanceRead } from '../service/guidance-store.js';
+import type { GuidanceRead } from '../contract/guidance.js';
 
 export const HARNESS_VERSION = 'deepseek-harness-0.1';
 /** Selected executor-side from cfg.midJobGuidance — the adapter never sees the deploy config (spec D8). */
@@ -52,7 +52,9 @@ const GET_GUIDANCE_TOOL = {
     description:
       'Read the current standing guidance from the dispatcher. This read is NOT cheap: ' +
       'each call consumes a harness step and a full-context request. Poll it when you enter ' +
-      'a new area of the codebase, or before resuming after a long shell loop, to check for updated standing guidance.',
+      'a new area of the codebase, or before resuming after a long shell loop, to check for updated standing guidance. ' +
+      'The latest result REPLACES all earlier standing guidance, including any guidance block in your task prompt; ' +
+      '`no standing guidance.` means the guidance was withdrawn.',
     parameters: { type: 'object', properties: {}, required: [] },
   },
 } as const;
@@ -130,7 +132,9 @@ export class HarnessAdapter {
     const guidanceSentence = opts.readGuidance
       ? ' Standing guidance may be updated while you work: call get_guidance when you enter a new area ' +
         'of the codebase or before resuming after a long shell loop. Each get_guidance read consumes ' +
-        'a harness step and a full-context request, so do not poll gratuitously.'
+        'a harness step and a full-context request, so do not poll gratuitously. The latest get_guidance result ' +
+        'REPLACES all earlier standing guidance, including the guidance block in your task prompt; ' +
+        '`no standing guidance.` means the guidance was withdrawn.'
       : '';
     this.systemContent = opts.extraSystemPrompt
       ? `${SYSTEM_PROMPT}${guidanceSentence}\n\n${opts.extraSystemPrompt}`

@@ -140,7 +140,8 @@ export class AxonClient {
       }
       return { stored: false, reason: body.reason ?? body.error ?? `unexpected ${res.status} body` };
     }
-    throw new Error(`axon: unexpected ${res.status} pushing guidance to job ${jobId}`);
+    throw new Error(`axon: unexpected ${res.status} pushing guidance to job ${jobId}` +
+      (res.status === 404 ? ' (mid_job_guidance not enabled on the node, or an older runtime)' : ''));
   }
 
   async nodeinfo(): Promise<NodeInfo> {

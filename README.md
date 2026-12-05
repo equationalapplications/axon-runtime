@@ -153,7 +153,19 @@ npx axon dispatch --node node-01 --repo git@github.com:your-org/your-repo.git \
 npx axon status   --job <job_id>
 npx axon artifact --job <job_id> -o patch.diff
 npx axon metrics  --node node-01
+
+Update standing guidance on a running job (flag-on nodes; the update is
+**stored**, not guaranteed read):
+
+```bash
+echo '[{"text": "focus on the auth module first"}]' > guidance.json
+npx axon update-guidance --job <job_id> --guidance-file guidance.json
+npx axon update-guidance --job <job_id> --clear   # withdraw it entirely
 ```
+
+`--guidance-file` and `--clear` are mutually exclusive. Each push is a complete
+replacement of the job's standing guidance under the node's
+`max_guidance_bytes`.
 
 Set `AXON_EXECUTOR=fake` on a worker to exercise the whole pipeline without
 calling a model.

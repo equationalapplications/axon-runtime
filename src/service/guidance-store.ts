@@ -1,12 +1,10 @@
 import { renderGuidance } from '../contract/guidance.js';
 import type { GuidanceItem } from '../contract/schema.js';
 
-/** One read-only snapshot view handed to the adapter's get_guidance tool. */
-export interface GuidanceRead {
-  revision: number;
-  items: GuidanceItem[];
-  changed: boolean;
-}
+// GuidanceRead lives in contract/guidance.ts (layering: the harness must not
+// import from the service layer). Re-exported here for the store's consumers.
+import type { GuidanceRead } from '../contract/guidance.js';
+export type { GuidanceRead };
 
 interface Entry {
   revision: number;

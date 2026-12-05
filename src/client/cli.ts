@@ -111,7 +111,6 @@ program
     const guidance = parseUpdateGuidanceArgs(opts); // named parse errors; no network before this passes
     await runUpdateGuidance(
       { ledgerPath: globals.ledger, jobId: opts.job, guidance },
-      undefined,
       (nodeId) => clientFor(nodeId, globals.nodes),
     );
   });

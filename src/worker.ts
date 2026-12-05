@@ -50,6 +50,7 @@ export function describeExtraSystemPrompt(cfg: Pick<DeployConfig, 'extraSystemPr
 export async function startWorker(configPath: string, port = 8787): Promise<FastifyInstance> {
   const cfg = loadDeployConfig(configPath, process.env);
   console.log(`extra_system_prompt: ${describeExtraSystemPrompt(cfg)}`);
+  console.log(`mid_job_guidance: ${cfg.midJobGuidance ? 'enabled (get_guidance tool + push route)' : 'disabled'}`);
   for (const sub of ['workspaces', 'artifacts', 'cache', 'state']) {
     mkdirSync(join(cfg.home, sub), { recursive: true });
   }
