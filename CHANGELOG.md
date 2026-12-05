@@ -1,3 +1,9 @@
+## [1.5.1](https://github.com/equationalapplications/axon-runtime/compare/v1.5.0...v1.5.1) (2026-12-05)
+
+### Bug Fixes
+
+* **deps:** bump bundled npm to >=11.21.2 to close undici alerts (dev-scope) ([f3d4d39](https://github.com/equationalapplications/axon-runtime/commit/f3d4d39a11b36163b9d753553dbafc173938f7f4))
+
 ## [1.5.0](https://github.com/equationalapplications/axon-runtime/compare/v1.4.0...v1.5.0) (2026-11-14)
 
 ### Features
