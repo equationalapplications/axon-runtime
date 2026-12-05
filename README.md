@@ -43,26 +43,26 @@ placement are in progress.
 1. The controller sends a versioned **job request**: repo, ref, goal, optional
    context files, constraints (`max_harness_steps`, `timeout_seconds`,
    `max_spend_usd`), and the output it wants (`patch` or `report`).
-2. On a node with `mid_job_guidance` enabled, the controller may also POST
-   updated standing guidance to a running job — a second dispatcher→worker
-   data flow over the same authenticated loopback service. Success means the
-   update was **stored**, not that the model read it (the model may never
-   read a stored update). The snapshot is in-memory: a push lost to a worker
-   restart stays lost.
-3. The worker validates it with Zod, checks the repo allowlist and the node's
-   ceilings, and admits it against the node's daily spend cap, or returns a
-   typed rejection (`repo_not_allowlisted`, `queue_full`, `budget_exhausted`, …).
-4. The worker checks the ref out into a fresh worktree from a shared bare
+2. The worker validates the job request with Zod, checks the repo allowlist
+   and the node's ceilings, and admits it against the node's daily spend cap,
+   or returns a typed rejection (`repo_not_allowlisted`, `queue_full`,
+   `budget_exhausted`, …).
+3. The worker checks the ref out into a fresh worktree from a shared bare
    mirror, then runs a tool loop against the configured model endpoint. The
    only tool is `run_shell`, scoped to the worktree — plus one read-only
    `get_guidance` tool when the node enables `mid_job_guidance` (below).
-5. Every model step is written to a durable spend ledger before the job's
+   While the job runs, the controller may also POST updated standing guidance
+   to it — a second dispatcher→worker data flow over the same authenticated
+   loopback service. Success means the update was **stored**, not that the
+   model read it (the model may never read a stored update). The snapshot is
+   in-memory: a push lost to a worker restart stays lost.
+4. Every model step is written to a durable spend ledger before the job's
    cost checkpoint, so the daily cap never undercounts, even across crashes.
-6. The job ends in an **envelope**: status, exit reason (`completed`,
+5. The job ends in an **envelope**: status, exit reason (`completed`,
    `step_cap`, `timeout`, `budget_exceeded`, `cancelled`, …), the diff (inline
    or as an artifact), and telemetry (tokens, cost estimate, duration, model,
    runtime and harness versions).
-7. The controller records every dispatch and envelope in its own ledger.
+6. The controller records every dispatch and envelope in its own ledger.
    Routing stays explicit: every dispatch names its target node.
 
 ## Security model
