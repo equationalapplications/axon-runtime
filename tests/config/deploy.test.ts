@@ -52,6 +52,19 @@ describe('loadDeployConfig', () => {
     expect(() => loadDeployConfig(writeConfig({ max_guidance_bytes: 1.5 }), env)).toThrow();
   });
 
+  it('defaults mid_job_guidance to false', () => {
+    expect(loadDeployConfig(writeConfig(), env).midJobGuidance).toBe(false);
+  });
+
+  it('honors an explicit mid_job_guidance: true', () => {
+    expect(loadDeployConfig(writeConfig({ mid_job_guidance: true }), env).midJobGuidance).toBe(true);
+  });
+
+  it('rejects a non-boolean mid_job_guidance and any unknown key (.strict())', () => {
+    expect(() => loadDeployConfig(writeConfig({ mid_job_guidance: 'yes' }), env)).toThrow();
+    expect(() => loadDeployConfig(writeConfig({ mid_job_guidance_override: true }), env)).toThrow();
+  });
+
   it('honors explicit endpoint timeout/retry overrides', () => {
     const cfg = loadDeployConfig(
       writeConfig({ endpoint: { ...raw.endpoint, request_timeout_ms: 120_000, max_retries: 0 } }),

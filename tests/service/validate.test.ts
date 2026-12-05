@@ -16,6 +16,7 @@ const cfg: DeployConfig = {
   maxContextBytes: 64, maxGuidanceBytes: 1024,
   maxInlinePatchBytes: 1024,
   artifactTtlDays: 7,
+  midJobGuidance: false,
   endpoint: { baseUrl: 'https://x/v1', model: 'm', apiKey: 'test-key' },
 };
 
