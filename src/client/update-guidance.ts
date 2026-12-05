@@ -28,3 +28,50 @@ export function parseUpdateGuidanceArgs(opts: UpdateGuidanceArgs): GuidanceItem[
   }
   throw new Error('axon: pass exactly one of --guidance-file or --clear');
 }
+
+export interface RunUpdateGuidanceDeps {
+  ledgerPath: string;
+  jobId: string;
+  guidance: GuidanceItem[];
+}
+
+export interface RunUpdateGuidanceIo {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  setExitCode: (code: number) => void;
+}
+
+const defaultIo: RunUpdateGuidanceIo = {
+  out: (line) => console.log(line),
+  err: (line) => console.error(line),
+  setExitCode: (code) => { process.exitCode = code; },
+};
+
+type UpdateGuidanceClient = { updateGuidance(jobId: string, guidance: GuidanceItem[]): Promise<{ stored: boolean; reason?: string }> };
+
+/**
+ * The update-guidance action body, extracted for testability (spec r3.2 test
+ * list: --job convention, ledger node resolution, exit codes). The ledger
+ * lookup is REAL; the client is resolved through `resolveClient` (production
+ * wires cli.ts's clientFor). Throws BEFORE any network call when the ledger
+ * has no node for the job.
+ */
+export async function runUpdateGuidance(
+  deps: RunUpdateGuidanceDeps,
+  io: RunUpdateGuidanceIo = defaultIo,
+  resolveClient: (nodeId: string) => { client: UpdateGuidanceClient } = () => {
+    throw new Error('axon: runUpdateGuidance requires a resolveClient in production wiring');
+  },
+): Promise<void> {
+  const { Ledger } = await import('../controller/ledger.js');
+  const nodeId = new Ledger(deps.ledgerPath).nodeFor(deps.jobId);
+  if (!nodeId) throw new Error(`axon: ledger has no node for job ${deps.jobId}`);
+  const { client } = resolveClient(nodeId);
+  const result = await client.updateGuidance(deps.jobId, deps.guidance);
+  if (!result.stored) {
+    io.err(JSON.stringify({ job_id: deps.jobId, status: 'rejected', reason: result.reason }, null, 2));
+    io.setExitCode(1);
+    return;
+  }
+  io.out(JSON.stringify({ job_id: deps.jobId, status: 'updated' }, null, 2));
+}

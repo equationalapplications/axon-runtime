@@ -4,7 +4,7 @@ import { Command } from 'commander';
 import { AxonClient } from './http.js';
 import { loadGuidanceFile } from './guidance-file.js';
 import { buildDispatchJob } from './dispatch-job.js';
-import { parseUpdateGuidanceArgs } from './update-guidance.js';
+import { parseUpdateGuidanceArgs, runUpdateGuidance } from './update-guidance.js';
 import { Ledger } from '../controller/ledger.js';
 import type { JobRequest } from '../contract/schema.js';
 
@@ -109,16 +109,11 @@ program
   .action(async (opts) => {
     const globals = program.opts();
     const guidance = parseUpdateGuidanceArgs(opts); // named parse errors; no network before this passes
-    const nodeId = new Ledger(globals.ledger).nodeFor(opts.job);
-    if (!nodeId) throw new Error(`axon: ledger has no node for job ${opts.job}`);
-    const { client } = clientFor(nodeId, globals.nodes);
-    const result = await client.updateGuidance(opts.job, guidance);
-    if (!result.delivered) {
-      console.error(JSON.stringify({ job_id: opts.job, status: 'rejected', reason: result.reason }, null, 2));
-      process.exitCode = 1;
-      return;
-    }
-    console.log(JSON.stringify({ job_id: opts.job, status: 'updated' }, null, 2));
+    await runUpdateGuidance(
+      { ledgerPath: globals.ledger, jobId: opts.job, guidance },
+      undefined,
+      (nodeId) => clientFor(nodeId, globals.nodes),
+    );
   });
 
 program

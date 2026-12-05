@@ -6,8 +6,8 @@ import type { GuidanceItem } from '../contract/schema.js';
 export type { SubmitResult };
 
 export type GuidancePushResult =
-  | { delivered: true }
-  | { delivered: false; reason: string };
+  | { stored: true }
+  | { stored: false; reason: string };
 
 /**
  * Thrown when a terminal (non-'running') response body fails envelope schema
@@ -121,15 +121,16 @@ export class AxonClient {
 
   /**
    * Push updated standing guidance to a running job (spec D10). The result
-   * reports STORAGE only — delivered is not read (spec D13). A 404 (flag-off
-   * node) is an unexpected status: the caller must see it, never swallow it.
+   * field is `stored` because a 202 means STORED, never read (spec D13 /
+   * invariant 8). A 404 (flag-off node) is an unexpected status: the caller
+   * must see it, never swallow it.
    */
   async updateGuidance(jobId: string, guidance: GuidanceItem[]): Promise<GuidancePushResult> {
     const res = await this.call(`/jobs/${jobId}/guidance`, {
       method: 'POST',
       body: JSON.stringify({ guidance }),
     });
-    if (res.status === 202) return { delivered: true };
+    if (res.status === 202) return { stored: true };
     if (res.status === 400 || res.status === 409) {
       let body: { reason?: string; error?: string } = {};
       try {
@@ -137,7 +138,7 @@ export class AxonClient {
       } catch {
         // non-JSON body (e.g. a proxy's HTML error page) — use the fallback reason
       }
-      return { delivered: false, reason: body.reason ?? body.error ?? `unexpected ${res.status} body` };
+      return { stored: false, reason: body.reason ?? body.error ?? `unexpected ${res.status} body` };
     }
     throw new Error(`axon: unexpected ${res.status} pushing guidance to job ${jobId}`);
   }

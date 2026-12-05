@@ -36,7 +36,7 @@ export function loadGuidanceFile(path: string): GuidanceItem[] {
   const bytes = guidanceBytes(parsed.data);
   if (bytes > DEFAULT_MAX_GUIDANCE_BYTES) {
     console.warn(`axon: warning: guidance in ${path} is ${bytes} bytes, over the ${DEFAULT_MAX_GUIDANCE_BYTES}-byte default cap; ` +
-      'submit will be rejected unless the node raised max_guidance_bytes');
+      'the node will reject it unless it raised max_guidance_bytes');
   }
   return parsed.data;
 }
