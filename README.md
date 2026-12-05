@@ -183,7 +183,7 @@ To run an Axon worker on a dedicated Android device via Termux:
 | POST | `/jobs` | Submit a job (idempotent on `job_id`) |
 | GET | `/jobs/:id` | Current status or final envelope |
 | POST | `/jobs/:id/cancel` | Cancel a running job |
-| POST | `/jobs/:id/guidance` | Push updated standing guidance to a running job (flag-on nodes; 400/409/202 contract) |
+| POST | `/jobs/:id/guidance` | Push updated standing guidance to a running job (flag-on nodes; 400/409/202 contract — invalid JSON, missing content-type, or oversized bodies are answered by Fastify at the transport layer: 400/415/413) |
 | GET | `/jobs/:id/artifact?id=` | Fetch an artifact such as `patch.diff` |
 
 The contract lives in [`src/contract/schema.ts`](src/contract/schema.ts)
