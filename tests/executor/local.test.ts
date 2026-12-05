@@ -7,6 +7,8 @@ import { LocalExecutor } from '../../src/executor/local.js';
 import { SYSTEM_PROMPT } from '../../src/harness/adapter.js';
 import type { DeployConfig } from '../../src/config/deploy.js';
 import { CONTRACT_VERSION, type JobRequest } from '../../src/contract/schema.js';
+import { GuidanceStore } from '../../src/service/guidance-store.js';
+import type { RunResult } from '../../src/executor/types.js';
 
 let originRepo: string;
 let home: string;
@@ -181,5 +183,71 @@ describe('LocalExecutor onStep budget wiring (H1/H2)', () => {
     for (let i = 1; i < onStep.mock.calls.length; i++) {
       expect(onStep.mock.calls[i][2]).toBeGreaterThanOrEqual(onStep.mock.calls[i - 1][2]);
     }
+  });
+});
+
+const doneResponse = {
+  model: 'm',
+  choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'done' } }],
+  usage: { prompt_tokens: 1, completion_tokens: 1 },
+};
+const getGuidanceResponse = {
+  model: 'm',
+  choices: [{
+    finish_reason: 'tool_calls',
+    message: {
+      role: 'assistant', content: null,
+      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_guidance', arguments: '{}' } }],
+    },
+  }],
+  usage: { prompt_tokens: 1, completion_tokens: 1 },
+};
+
+function guidanceStubFetch(): typeof fetch {
+  const responses = [getGuidanceResponse, doneResponse];
+  let i = 0;
+  return (async () => new Response(JSON.stringify(responses[Math.min(i++, responses.length - 1)]),
+    { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+}
+
+function runOnce(
+  over: { midJobGuidance?: boolean },
+  guidanceStore?: GuidanceStore,
+  jobId = 'job-1',
+): Promise<RunResult> {
+  const cfg: DeployConfig = {
+    nodeId: 'n1', home: mkdtempSync(join(tmpdir(), 'axon-loc-')), bearerToken: 'tok',
+    maxConcurrentJobs: 1, repoAllowlist: ['repo'],
+    ceilings: { max_harness_steps: 40, timeout_seconds: 1800, max_spend_usd: 2 },
+    nodeDailySpendUsd: 20,
+    maxGoalBytes: 1024, maxContextBytes: 1024, maxGuidanceBytes: 1024,
+    maxInlinePatchBytes: 1024, artifactTtlDays: 7, midJobGuidance: false,
+    endpoint: { baseUrl: 'https://x/v1', model: 'm', apiKey: 'k' },
+    ...over,
+  };
+  const executor = new LocalExecutor(cfg, { fetchImpl: guidanceStubFetch(), guidanceStore });
+  const job: JobRequest = {
+    contract_version: CONTRACT_VERSION, job_id: jobId, repo: 'repo', ref: 'main', goal: 'g', context: [],
+    constraints: { max_harness_steps: 3, timeout_seconds: 60, max_spend_usd: 1 },
+    output: 'report',
+  };
+  return executor.run({ jobId, dir: null }, job, new AbortController().signal);
+}
+
+describe('LocalExecutor guidance wiring (D8/D11)', () => {
+  it('selects harness version 0.2 when midJobGuidance is on, 0.1 when off', async () => {
+    // Use the file's existing makeExecutor/cfg harness; run a stubbed-fetch job twice.
+    const off = await runOnce({ midJobGuidance: false });
+    expect(off.harnessVersion).toBe('deepseek-harness-0.1');
+    const on = await runOnce({ midJobGuidance: true });
+    expect(on.harnessVersion).toBe('deepseek-harness-0.2');
+  });
+
+  it('hands the adapter a reader bound to the job when the store is wired', async () => {
+    const gs = new GuidanceStore();
+    gs.open('job-1', [{ text: 'prefer vitest mocks' }]);
+    // runOnce wires gs into deps.guidanceStore; the stubbed endpoint model calls get_guidance.
+    const outcome = await runOnce({ midJobGuidance: true }, gs, 'job-1');
+    expect(outcome.exitReason).toBe('completed');
   });
 });
