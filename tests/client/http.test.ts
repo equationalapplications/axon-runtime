@@ -203,6 +203,14 @@ describe('updateGuidance', () => {
     expect(await c.updateGuidance('j1', items)).toEqual({ delivered: false, reason: 'job is not running' });
   });
 
+  it('maps a NON-JSON 400 body (proxy HTML page) to delivered:false with the fallback reason', async () => {
+    vi.stubGlobal('fetch', (async () =>
+      new Response('<html>bad gateway</html>', { status: 400 })
+    ) as unknown as typeof fetch);
+    const c2 = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });
+    expect(await c2.updateGuidance('j1', items)).toEqual({ delivered: false, reason: 'unexpected 400 body' });
+  });
+
   it('throws on an unexpected status (e.g. 404 flag-off node — no silent loss)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
     const c = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });

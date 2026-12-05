@@ -131,7 +131,12 @@ export class AxonClient {
     });
     if (res.status === 202) return { delivered: true };
     if (res.status === 400 || res.status === 409) {
-      const body = (await res.json()) as { reason?: string; error?: string };
+      let body: { reason?: string; error?: string } = {};
+      try {
+        body = (await res.json()) as { reason?: string; error?: string };
+      } catch {
+        // non-JSON body (e.g. a proxy's HTML error page) — use the fallback reason
+      }
       return { delivered: false, reason: body.reason ?? body.error ?? `unexpected ${res.status} body` };
     }
     throw new Error(`axon: unexpected ${res.status} pushing guidance to job ${jobId}`);
