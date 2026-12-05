@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { CONTRACT_VERSION, EnvelopeSchema, type Envelope, type JobRequest } from '../contract/schema.js';
 import type { SubmitResult } from '../contract/schema.js';
+import type { GuidanceItem } from '../contract/schema.js';
 
 export type { SubmitResult };
+
+export type GuidancePushResult =
+  | { delivered: true }
+  | { delivered: false; reason: string };
 
 /**
  * Thrown when a terminal (non-'running') response body fails envelope schema
@@ -112,6 +117,24 @@ export class AxonClient {
 
   async cancel(jobId: string): Promise<boolean> {
     return (await this.call(`/jobs/${jobId}/cancel`, { method: 'POST' })).status === 202;
+  }
+
+  /**
+   * Push updated standing guidance to a running job (spec D10). The result
+   * reports STORAGE only — delivered is not read (spec D13). A 404 (flag-off
+   * node) is an unexpected status: the caller must see it, never swallow it.
+   */
+  async updateGuidance(jobId: string, guidance: GuidanceItem[]): Promise<GuidancePushResult> {
+    const res = await this.call(`/jobs/${jobId}/guidance`, {
+      method: 'POST',
+      body: JSON.stringify({ guidance }),
+    });
+    if (res.status === 202) return { delivered: true };
+    if (res.status === 400 || res.status === 409) {
+      const body = (await res.json()) as { reason?: string; error?: string };
+      return { delivered: false, reason: body.reason ?? body.error ?? `unexpected ${res.status} body` };
+    }
+    throw new Error(`axon: unexpected ${res.status} pushing guidance to job ${jobId}`);
   }
 
   async nodeinfo(): Promise<NodeInfo> {
