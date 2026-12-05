@@ -37,7 +37,7 @@ export class LocalExecutor implements Executor {
     let breachedCap = false;
     const readGuidance =
       this.cfg.midJobGuidance && this.deps.guidanceStore
-        ? () => this.deps.guidanceStore!.read(job.job_id)!
+        ? () => this.deps.guidanceStore!.read(job.job_id) ?? { revision: 0, items: [], changed: false }
         : undefined;
     const adapter = new HarnessAdapter({
       endpoint: this.cfg.endpoint,

@@ -263,4 +263,13 @@ describe('LocalExecutor guidance wiring (D8/D11)', () => {
     // The reader moved the job's marker through the store.
     expect(gs.read('job-1')).toMatchObject({ revision: 2, changed: false });
   });
+
+  it('a flag-on run against an UNOPENED job answers "no standing guidance." (no tool-path throw)', async () => {
+    const gs = new GuidanceStore(); // wired, but job-1 is never opened in it
+    const seen: any[] = [];
+    const outcome = await runOnce({ midJobGuidance: true }, gs, 'job-1', seen);
+    expect(outcome.exitReason).toBe('completed');
+    const toolMsg = seen[1].messages.find((m: any) => m.role === 'tool');
+    expect(toolMsg.content).toBe('no standing guidance.');
+  });
 });
