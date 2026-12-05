@@ -1,10 +1,17 @@
 # Spec — guidance delivered while the job runs
 
 **Date:** 2026-11-14
-**Status:** PROPOSED — awaiting owner approval (spec gate). Decisions marked
-**(rec)** are this spec's recommendation; the owner amends or approves each
-at the gate.
-**Revision:** r3 — T3 Opus review (REQUEST CHANGES, 4 MAJOR / 5 MINOR,
+**Status:** APPROVED by owner 2026-12-05 (owner word, msg 1578813373108461569)
+— D1–D13 approved as recommended; D10 AMENDED: `--guidance-file` and
+`--clear` must be mutually exclusive at arg-parse time (no silent precedence);
+D9 validate-first probe ACCEPTED (no `/nodeinfo` growth); #59 Status flip
+carry CONFIRMED (link/close #59 on merge); D12 B2-lite DEFERRED as
+recommended — with the added requirement that the `get_guidance` tool
+description / harness prompt gives the model clear guidance on when to poll,
+and B2-lite stays noted as the clean follow-up lever if models under-poll
+during long shell loops. Implementation on this same PR, next (merge held
+for owner's final word).
+**Revision:** r3.2 (owner gate). r3 — T3 Opus review (REQUEST CHANGES, 4 MAJOR / 5 MINOR,
 $0.64/11 turns) folded in r2; T4 Fable SPEC gate (REQUEST CHANGES,
 4 MAJOR / 5 MINOR, $2.93/30 turns, effort high) folded in r3. Fable's
 can't-break attestations: D1, D2, D5-replace-semantics, D13, invariants
@@ -44,10 +51,10 @@ MCP config, no hook machinery.
 | D6 | What the model sees | The tool returns `renderGuidance(snapshot)` plus its revision. When the snapshot's revision equals the job's last-read marker — including the FIRST read at marker 1, because the prompt already carries revision 1 — the tool returns one short line, `standing guidance unchanged (revision N).`, instead of the full render (r2-M4, r3-M2). Each read moves the marker. PRECEDENCE: whenever the snapshot is EMPTY — including a job dispatched without guidance, whose snapshot is empty at revision 1 (`renderGuidance` returns the empty string for undefined or empty input, guidance.ts:22) — the tool answers `no standing guidance.`; the empty rule wins over the unchanged rule (r3-N-A) | Every tool result rides in `messages` and is re-sent on every later request (adapter.ts:263-268, 147); the one-line answer keeps an unchanged re-read to one sentence. But a read is NOT free: it consumes a harness step (adapter.ts:249) and a full-context request — see D12. Without precedence, two implementers could pin different answers for an empty snapshot |
 | D7 | Cap semantics | Each POST is a complete replacement ≤ `max_guidance_bytes`. No new cap field (rec). What replace semantics bounds is the SNAPSHOT, not the prompt; the prompt bound comes from D6's unchanged-line, the marker initialization in D5, and the existing step ceiling (r2-M4, r3-M2) | Reuses the existing cap honestly. Token growth per update is ≤ cap+fence once; unchanged reads and dispatcher retries cost one line |
 | D8 | Contract | CONTRACT_VERSION stays 3. No JobRequest field, no envelope field, no telemetry FIELD, no ledger column (rec). `HARNESS_VERSION` becomes FLAG-DEPENDENT: `'deepseek-harness-0.2'` when `mid_job_guidance` is on, unchanged `'deepseek-harness-0.1'` when off (r3-M3) — the envelope already reports it (pool.ts:193), a value bump grows no schema, and the dispatcher can then tell which tool surface a job ran with. The EXECUTOR selects the value from `cfg.midJobGuidance` — the adapter never sees the whole deploy config, so the selection lives in `src/executor/local.ts` (r3-N-B) | A single bumped constant would mislabel flag-off nodes (the constant is module-level, local.ts:62) and would change an opted-out node's envelope telemetry, contradicting invariant 5 |
-| D9 | Capability signal | `/nodeinfo` does not grow (rec). Under validate-first (D4), the side-effect-free capability probe is `POST /jobs/<any-id>/guidance` with an invalid body: a capable node answers 400 with a `reason`; an incapable (flag-off or older-runtime) node answers 404 whose Fastify default body carries no `reason` field. No running job is needed. **Owner gate question:** accept this, or grow `/nodeinfo` by one boolean instead? | The check order makes the probe work against any id; the boolean remains available if the owner wants dispatch-time gating without any probe |
-| D10 | CLI | New subcommand `axon update-guidance --job <job_id> --guidance-file <path> [--clear]` — the `--job` option + `ledger.nodeFor` node resolution, matching the existing `status`/`cancel` convention (cli.ts:80-100) (r3-M4). The file path reuses `loadGuidanceFile` AS-IS (src/client/guidance-file.ts:15-45) (r2-M2). An empty file answers a named CLI error unless `--clear` is also passed; `--clear` sends `[]` — the wire-level clear of D5. Precedent: 1.4.0 deliberately made an empty guidance FILE harmless at dispatch (drop-empty at dispatch-job.ts:33, commit 3f7bd08); wiping standing guidance mid-job must stay an explicit act (r3-M4) | Step-1 D11/D9 precedent: without the flag the mechanism ships unreachable to the shipped client; the convention reuse keeps one node-resolution path |
+| D9 | Capability signal | `/nodeinfo` does not grow. Under validate-first (D4), the side-effect-free capability probe is `POST /jobs/<any-id>/guidance` with an invalid body: a capable node answers 400 with a `reason`; an incapable (flag-off or older-runtime) node answers 404 whose Fastify default body carries no `reason` field. No running job is needed. **OWNER: ACCEPTED 2026-12-05** — keeps `/nodeinfo` and `CONTRACT_VERSION` untouched while giving callers a deterministic capability check | The check order makes the probe work against any id; the boolean remains available if the owner wants dispatch-time gating without any probe |
+| D10 | CLI | New subcommand `axon update-guidance --job <job_id> --guidance-file <path> [--clear]` — the `--job` option + `ledger.nodeFor` node resolution, matching the existing `status`/`cancel` convention (cli.ts:80-100) (r3-M4). The file path reuses `loadGuidanceFile` AS-IS (src/client/guidance-file.ts:15-45) (r2-M2). An empty file answers a named CLI error unless `--clear` is also passed; `--clear` sends `[]` — the wire-level clear of D5. Precedent: 1.4.0 deliberately made an empty guidance FILE harmless at dispatch (drop-empty at dispatch-job.ts:33, commit 3f7bd08); wiping standing guidance mid-job must stay an explicit act (r3-M4). **OWNER AMENDMENT (2026-12-05): `--guidance-file` and `--clear` are mutually exclusive AT ARG-PARSE TIME** — passing both is a parse error with a named message; neither silently wins | Step-1 D11/D9 precedent: without the flag the mechanism ships unreachable to the shipped client; the convention reuse keeps one node-resolution path |
 | D11 | Adapter wiring | `Executor.run` KEEPS its signature (types.ts:28). The pool passes a guidance-store service into the executor's constructor; the executor resolves the job's read-only snapshot reader inside `run()` and hands it to the `HarnessAdapter` CONSTRUCTOR, mirroring how `extraSystemPrompt` reaches the adapter today (local.ts:35-46) (r3-M3). The fake executor is untouched. The adapter must not reach the pool or the server (rec) | A fourth `run()` parameter would ripple through every adapter call site; constructor passing keeps `adapter.run` and the local tests untouched (r3-M3) |
-| D12 | System prompt | `SYSTEM_PROMPT` gains one sentence, present only when the flag is on: the model may call `get_guidance` when it enters a new area of the codebase, to check for updated standing guidance. The tool description must NOT say the read is cheap — a read consumes a harness step and a full-context request (r3-M2). **Owner gate question (B2-lite, deferred by default):** the adapter could instead append a one-line notice to a `run_shell` result when the revision changed since the model's last read, informing without spending a step. Rec: DEFER — it adds a second notification surface to bound and document; revisit only if real jobs show the model missing updates | Model-paced asks match the roadmap's use case: only the model knows which part of the codebase it has entered |
+| D12 | System prompt | `SYSTEM_PROMPT` gains one sentence, present only when the flag is on: the model may call `get_guidance` when it enters a new area of the codebase, to check for updated standing guidance. The tool description must NOT say the read is cheap — a read consumes a harness step and a full-context request (r3-M2). **OWNER: DEFERRED 2026-12-05, with requirements:** (a) the `get_guidance` tool description / harness prompt must give the model CLEAR guidance on when to poll (entering a new area of the codebase, before resuming after long shell loops); (b) `run_shell` output stays byte-pure in v1; (c) B2-lite (one-line revision notice appended to `run_shell` results) stays noted as the clean follow-up lever if real jobs show the model under-polling during long shell loops | Model-paced asks match the roadmap's use case: only the model knows which part of the codebase it has entered |
 | D13 | Delivery honesty | A `202` response means the update was STORED, not that the model read it. A push during `prepare()` is accepted (the job is already in the running map, pool.ts:67-69) and races the first prompt normally. A push during `teardown()` may be stored after the model's last read — the spec and the README both say stored-not-read (r2-M3) | The pool keeps the running entry through prepare/teardown and deletes it only in `done.finally` (pool.ts:69); promising delivery-to-model would be false |
 
 Rejected alternatives (full analysis in investigation.md §4):
@@ -142,14 +149,17 @@ Rejected alternatives (full analysis in investigation.md §4):
 - The B2-lite run_shell notice (D12 gate question) — deferred unless the
   owner adopts it.
 
-## Open items for the owner (the gate)
+## Owner gate — RESOLVED 2026-12-05 (owner word, msg 1578813373108461569)
 
-1. Approve or amend D1–D13 as marked (rec).
-2. D9 — validate-first probe (400-vs-404) as the capability signal, or one
-   `/nodeinfo` boolean instead?
-3. Confirm the PR carries the #59 Status flip as missed cleanup.
-4. D12 B2-lite (one-line revision notice on `run_shell` results) — adopt
-   now, or defer as recommended?
+1. **D1–D13 approved as recommended** (all `(rec)` marks stand), with one
+   D10 amendment: `--guidance-file` and `--clear` mutually exclusive at
+   arg-parse time (see D10).
+2. **D9 accepted** — validate-first probe; `/nodeinfo` untouched.
+3. **#59 carry confirmed** — `specs/guidance-in-job/spec.md` Status flip
+   rides this PR; link/close #59 on merge.
+4. **D12 B2-lite deferred as recommended**, with the added requirement that
+   the `get_guidance` tool description / harness prompt gives the model
+   clear polling guidance (see D12); B2-lite noted as the follow-up lever.
 
 ## Revision history
 
@@ -177,3 +187,7 @@ Rejected alternatives (full analysis in investigation.md §4):
   r3-N-B → D8/Scope executor-side harness-version selection. Ladder
   CONVERGED; spec goes to the owner gate. Total ladder spend: $4.68
   ($0.64 + $2.93 + $1.11), all within announced caps.
+- r3.2 (2026-12-05): **OWNER GATE PASSED** — D1–D13 approved as
+  recommended; D10 amended (arg-parse mutual exclusion, adds a CLI test);
+  D9 accepted; #59 carry confirmed; D12 deferred with polling-guidance
+  requirement. Status → APPROVED. Implementation on this same PR.
