@@ -11,6 +11,9 @@ import { BudgetGuard } from '../../src/harness/budget.js';
 import { FakeExecutor } from '../../src/executor/fake.js';
 import type { DeployConfig } from '../../src/config/deploy.js';
 import { CONTRACT_VERSION } from '../../src/contract/schema.js';
+import { GuidanceStore } from '../../src/service/guidance-store.js';
+import type { Executor, RunResult, Workspace } from '../../src/executor/types.js';
+import type { JobRequest } from '../../src/contract/schema.js';
 
 const A = '3f1a6b8e-0000-4000-8000-0000000000d1';
 
@@ -22,27 +25,71 @@ const jobBody = {
 
 let app: FastifyInstance;
 let pool: JobPool;
+let guidanceStore: GuidanceStore | undefined;
 
-beforeEach(() => {
+/**
+ * An executor that blocks until released, so a "running job" stays running
+ * while the tests push guidance to it (FakeExecutor would settle in a
+ * microtask and the pushes would race into 409).
+ */
+class BlockingExecutor implements Executor {
+  readonly kind = 'fake' as const;
+  private release!: () => void;
+  readonly started: Promise<void>;
+  private gate = new Promise<void>((r) => { this.release = r; });
+
+  constructor() {
+    this.started = new Promise<void>((r) => { this.startedResolve = r; });
+  }
+  private startedResolve!: () => void;
+
+  async prepare(job: JobRequest): Promise<Workspace> { return { jobId: job.job_id, dir: null }; }
+
+  async run(_ws: Workspace, job: JobRequest, signal: AbortSignal): Promise<RunResult> {
+    this.startedResolve();
+    await this.gate;
+    return {
+      output: job.output, patch: null, summary: 'blocked',
+      exitReason: signal.aborted ? 'cancelled' : 'completed',
+      harnessSteps: 1, tokensIn: 0, tokensOut: 0, costUsd: 0,
+      modelId: 'fake', endpointBaseUrl: 'fake://local', harnessVersion: 'fake',
+    };
+  }
+
+  async teardown(): Promise<void> {}
+  finish(): void { this.release(); }
+}
+
+let blocking: BlockingExecutor;
+
+function buildHarness(midJobGuidance: boolean, executor: Executor = new FakeExecutor()): void {
   const home = mkdtempSync(join(tmpdir(), 'axon-srv-'));
   const cfg: DeployConfig = {
     nodeId: 'n1', home, bearerToken: 'tok', maxConcurrentJobs: 2,
     repoAllowlist: ['repo'],
     ceilings: { max_harness_steps: 40, timeout_seconds: 1800, max_spend_usd: 2 },
     nodeDailySpendUsd: 20,
-    maxGoalBytes: 1024, maxContextBytes: 1024, maxGuidanceBytes: 1024, maxInlinePatchBytes: 1024, artifactTtlDays: 7, midJobGuidance: false,
+    maxGoalBytes: 1024, maxContextBytes: 1024, maxGuidanceBytes: 64, maxInlinePatchBytes: 1024,
+    artifactTtlDays: 7, midJobGuidance,
     endpoint: { baseUrl: 'https://x/v1', model: 'm', apiKey: 'k-env' },
   };
   const store = new JobStore(join(home, 'jobs.db'));
   const artifacts = new ArtifactStore(home);
+  guidanceStore = midJobGuidance ? new GuidanceStore() : undefined;
+  blocking = executor instanceof BlockingExecutor ? executor : new BlockingExecutor(); // unused for FakeExecutor
   pool = new JobPool({
-    cfg, store, artifacts, executor: new FakeExecutor(),
-    budget: new BudgetGuard(store, cfg), runtimeVersion: '0.1.0',
+    cfg, store, artifacts, executor,
+    budget: new BudgetGuard(store, cfg), runtimeVersion: '0.1.0', guidanceStore,
   });
-  app = buildServer({ cfg, pool, artifacts, runtimeVersion: '0.1.0' });
-});
+  app = buildServer({ cfg, pool, artifacts, runtimeVersion: '0.1.0', guidanceStore });
+}
 
-afterEach(async () => { await app.close(); });
+beforeEach(() => buildHarness(false));
+afterEach(async () => {
+  blocking.finish();
+  await pool.drain();
+  await app.close();
+});
 
 const auth = { authorization: 'Bearer tok' };
 
@@ -119,5 +166,135 @@ describe('jobs', () => {
   it('returns 404 for an artifact that does not exist', async () => {
     const res = await app.inject({ method: 'GET', url: `/jobs/${A}/artifact?id=patch.diff`, headers: auth });
     expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('guidance push route (flag OFF, D2/D9)', () => {
+  it('answers 404 like an older runtime — the capability probe', async () => {
+    const res = await app.inject({ method: 'POST', url: `/jobs/${A}/guidance`, headers: auth, payload: {} });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().reason).toBeUndefined();
+  });
+});
+
+describe('guidance push route (flag ON, D4/D5)', () => {
+  beforeEach(() => buildHarness(true, new BlockingExecutor()));
+
+  async function startRunningJob(id: string, guidance?: unknown): Promise<void> {
+    await app.inject({
+      method: 'POST', url: '/jobs', headers: auth,
+      payload: { ...jobBody, job_id: id, output: 'report', ...(guidance !== undefined ? { guidance } : {}) },
+    });
+    await blocking.started; // the job is now provably inside run()
+  }
+
+  it('requires bearer auth like every non-healthz route', async () => {
+    expect((await app.inject({ method: 'POST', url: `/jobs/${A}/guidance`, payload: {} })).statusCode).toBe(401);
+  });
+
+  it('VALIDATION FIRST: a malformed probe against ANY job id answers 400 malformed_payload, side-effect-free (D9)', async () => {
+    const res = await app.inject({ method: 'POST', url: `/jobs/${A}/guidance`, headers: auth, payload: {} });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ job_id: A, status: 'rejected', reason: 'malformed_payload' });
+  });
+
+  it('a WRONG-SHAPED body answers 400 malformed_payload, never 500 (r2-M1)', async () => {
+    await startRunningJob(A);
+    const res = await app.inject({
+      method: 'POST', url: `/jobs/${A}/guidance`, headers: auth,
+      payload: { guidance: 'not-an-array' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ status: 'rejected', reason: 'malformed_payload' });
+    blocking.finish();
+    await pool.drain();
+  });
+
+  it('more than 16 items answers 400 (shape+count parse, D4)', async () => {
+    await startRunningJob(A);
+    const items = Array.from({ length: 17 }, (_, i) => ({ text: `item ${i}` }));
+    const res = await app.inject({
+      method: 'POST', url: `/jobs/${A}/guidance`, headers: auth, payload: { guidance: items },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ status: 'rejected', reason: 'malformed_payload' });
+    blocking.finish();
+    await pool.drain();
+  });
+
+  it('over-cap content answers 400 limit_exceeded (node maxGuidanceBytes is 64 here)', async () => {
+    await startRunningJob(A);
+    const res = await app.inject({
+      method: 'POST', url: `/jobs/${A}/guidance`, headers: auth,
+      payload: { guidance: [{ text: 'x'.repeat(200) }] },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ status: 'rejected', reason: 'limit_exceeded' });
+    blocking.finish();
+    await pool.drain();
+  });
+
+  it('a content-rule violation (leading "- " line) answers 400 malformed_payload, not limit_exceeded', async () => {
+    await startRunningJob(A);
+    const res = await app.inject({
+      method: 'POST', url: `/jobs/${A}/guidance`, headers: auth,
+      payload: { guidance: [{ text: 'ok\n- forged item' }] },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ status: 'rejected', reason: 'malformed_payload' });
+    blocking.finish();
+    await pool.drain();
+  });
+
+  it('a valid body to an UNKNOWN or non-running job answers 409 (deliberately not 404, D5)', async () => {
+    const unknown = '3f1a6b8e-0000-4000-8000-0000000000d9';
+    const res = await app.inject({
+      method: 'POST', url: `/jobs/${unknown}/guidance`, headers: auth,
+      payload: { guidance: [{ text: 'hello' }] },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'job is not running' });
+    const settled = '3f1a6b8e-0000-4000-8000-0000000000d8';
+    await startRunningJob(settled);
+    blocking.finish();
+    await pool.drain();
+    const res2 = await app.inject({
+      method: 'POST', url: `/jobs/${settled}/guidance`, headers: auth,
+      payload: { guidance: [{ text: 'hello' }] },
+    });
+    expect(res2.statusCode).toBe(409);
+  });
+
+  it('a valid push to a running job stores and answers 202 updated; [] clears (D5)', async () => {
+    await startRunningJob(A, [{ text: 'initial' }]);
+    const res = await app.inject({
+      method: 'POST', url: `/jobs/${A}/guidance`, headers: auth,
+      payload: { guidance: [{ text: 'updated' }] },
+    });
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toEqual({ job_id: A, status: 'updated' });
+    expect(guidanceStore!.read(A)).toMatchObject({ revision: 2, changed: true });
+    const clear = await app.inject({
+      method: 'POST', url: `/jobs/${A}/guidance`, headers: auth, payload: { guidance: [] },
+    });
+    expect(clear.statusCode).toBe(202);
+    expect(guidanceStore!.read(A)).toMatchObject({ revision: 3, items: [] });
+    blocking.finish();
+    await pool.drain();
+  });
+
+  it('an identical re-push keeps the revision (no bump, D5)', async () => {
+    await startRunningJob(A, [{ text: 'initial' }]);
+    await app.inject({
+      method: 'POST', url: `/jobs/${A}/guidance`, headers: auth,
+      payload: { guidance: [{ text: 'updated' }] },
+    });
+    await app.inject({
+      method: 'POST', url: `/jobs/${A}/guidance`, headers: auth,
+      payload: { guidance: [{ text: 'updated' }] },
+    });
+    expect(guidanceStore!.read(A)!.revision).toBe(2);
+    blocking.finish();
+    await pool.drain();
   });
 });

@@ -1,7 +1,10 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import type { DeployConfig } from '../config/deploy.js';
-import { CONTRACT_VERSION } from '../contract/schema.js';
+import { z } from 'zod';
+import { CONTRACT_VERSION, GuidanceItemSchema } from '../contract/schema.js';
+import { MAX_GUIDANCE_ITEMS, validateGuidanceItems } from '../contract/guidance.js';
+import type { GuidanceStore } from './guidance-store.js';
 import type { ArtifactStore } from './artifacts.js';
 import type { JobPool } from './pool.js';
 
@@ -16,6 +19,8 @@ export interface ServerOptions {
   pool: JobPool;
   artifacts: ArtifactStore;
   runtimeVersion: string;
+  /** Present only on mid_job_guidance nodes; the push route registers only then (spec D2). */
+  guidanceStore?: GuidanceStore;
 }
 
 export function buildServer(opts: ServerOptions): FastifyInstance {
@@ -60,6 +65,40 @@ export function buildServer(opts: ServerOptions): FastifyInstance {
     }
     return reply.code(202).send({ job_id: req.params.id, status: 'cancelling' });
   });
+
+  // Same two-step pipeline as dispatch-time guidance (spec D4): shape+count
+  // parse first (a wrong-shaped body would otherwise throw a TypeError inside
+  // validateGuidanceItems that Fastify answers as 500), then content rules +
+  // the node's byte cap. VALIDATION FIRST, then job lookup — a malformed probe
+  // is side-effect-free against any job id (spec D9).
+  if (opts.cfg.midJobGuidance && opts.guidanceStore) {
+    const guidanceStore = opts.guidanceStore;
+    const GuidancePushSchema = z
+      .object({ guidance: z.array(GuidanceItemSchema).max(MAX_GUIDANCE_ITEMS) })
+      .strict();
+
+    app.post<{ Params: { id: string } }>('/jobs/:id/guidance', async (req, reply) => {
+      const parsed = GuidancePushSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ job_id: req.params.id, status: 'rejected', reason: 'malformed_payload' });
+      }
+      const ruleError = validateGuidanceItems(parsed.data.guidance, opts.cfg.maxGuidanceBytes);
+      if (ruleError !== null) {
+        return reply.code(400).send({
+          job_id: req.params.id,
+          status: 'rejected',
+          reason: ruleError.kind === 'over-cap' ? 'limit_exceeded' : 'malformed_payload',
+        });
+      }
+      // update() answers null only when no such job is running (the store entry
+      // spans exactly the running window, pool wiring in submit/done.finally).
+      if (guidanceStore.update(req.params.id, parsed.data.guidance) === null) {
+        return reply.code(409).send({ error: 'job is not running' });
+      }
+      // Stored, not read (spec D13): the model may never observe this update.
+      return reply.code(202).send({ job_id: req.params.id, status: 'updated' });
+    });
+  }
 
   app.get<{ Params: { id: string }; Querystring: { id?: string } }>(
     '/jobs/:id/artifact',
