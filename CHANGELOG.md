@@ -1,3 +1,24 @@
+## [1.6.0](https://github.com/equationalapplications/axon-runtime/compare/v1.5.1...v1.6.0) (2026-12-05)
+
+### Features
+
+* **client:** updateGuidance push method with typed delivery result (D10/D13) ([e2823f9](https://github.com/equationalapplications/axon-runtime/commit/e2823f98e7e9e9223c7bf2404b9a9d2fdd99d91c))
+* **cli:** update-guidance subcommand with arg-parse mutual exclusion (D10) ([1f0fcea](https://github.com/equationalapplications/axon-runtime/commit/1f0fcea8e63f5d56e00ad231e63eca85523d1f56))
+* **config:** mid_job_guidance deploy field, default false (.strict()) ([143b667](https://github.com/equationalapplications/axon-runtime/commit/143b667a1e4504fe85f0e905c32f51642cb8178c))
+* **executor:** constructor guidance-store wiring + flag-dependent harness version (D8/D11) ([7cc63dd](https://github.com/equationalapplications/axon-runtime/commit/7cc63dda8a056cb6f3b9b7b8deac68faf36ee65e))
+* **harness:** by-name tool dispatch, in-process get_guidance, flag-on tool+prompt (D1/D3/D6/D12) ([0bc766e](https://github.com/equationalapplications/axon-runtime/commit/0bc766e780d1d70b79939fce0e63274311ae4834))
+* **pool:** open/close per-job guidance snapshots around the running window (D5/D13) ([4eeaf52](https://github.com/equationalapplications/axon-runtime/commit/4eeaf523da40717585be3d9590b3599a38ffbadd))
+* **server:** POST /jobs/:id/guidance with validate-first two-step pipeline (D2/D4/D9) ([780aac9](https://github.com/equationalapplications/axon-runtime/commit/780aac94feadcf07f02c884535e2668829a6b177))
+* **service:** GuidanceStore with revision/marker snapshot semantics (D5/D6) ([c28070d](https://github.com/equationalapplications/axon-runtime/commit/c28070de83ed0f9559d8feafe42466a35241941b))
+
+### Bug Fixes
+
+* **client,cli:** stored-not-read naming, action extraction, wording (Opus T3 fold) ([3e6f109](https://github.com/equationalapplications/axon-runtime/commit/3e6f109e06c2e4d28d0dcc3ee657f95519af6040))
+* **client,harness:** CodeRabbit stage review fold — 7 findings adjudicated ([dcd340d](https://github.com/equationalapplications/axon-runtime/commit/dcd340d30af5b5ea0479a1a69431d8e220841ad4))
+* **client:** non-JSON 400/409 body falls back to a typed reason (Task 7 review fold) ([f85dfc5](https://github.com/equationalapplications/axon-runtime/commit/f85dfc5821d632545267d806a968d57c79a54c56))
+* **executor:** unopened-job guidance read falls back to empty snapshot (Task 5 review fold) ([a2d54f0](https://github.com/equationalapplications/axon-runtime/commit/a2d54f0055a84609c8736679270dcf9ea938583e))
+* **harness,client,worker:** Fable stage-close fold — supersession clause, spec sync, layering, wiring test ([4eed8d6](https://github.com/equationalapplications/axon-runtime/commit/4eed8d677276b57a2e807152819ede26d283db4c))
+
 ## [1.5.1](https://github.com/equationalapplications/axon-runtime/compare/v1.5.0...v1.5.1) (2026-12-05)
 
 ### Bug Fixes
