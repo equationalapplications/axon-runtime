@@ -54,7 +54,7 @@ const GET_GUIDANCE_TOOL = {
       'each call consumes a harness step and a full-context request. Poll it when you enter ' +
       'a new area of the codebase, or before resuming after a long shell loop, to check for updated standing guidance. ' +
       'The latest result replaces all earlier standing guidance, including any guidance block in your task prompt; ' +
-      'a `standing guidance unchanged (revision N).` result means what you last read still applies; ' +
+      'a `standing guidance unchanged (revision N).` result means the guidance you already have still applies; ' +
       '`no standing guidance.` means no guidance is in force — any earlier guidance is withdrawn.',
     parameters: { type: 'object', properties: {}, required: [] },
   },
@@ -135,7 +135,7 @@ export class HarnessAdapter {
         'of the codebase or before resuming after a long shell loop. Each get_guidance read consumes ' +
         'a harness step and a full-context request, so do not poll gratuitously. The latest get_guidance result ' +
         'replaces all earlier standing guidance, including the guidance block in your task prompt; ' +
-        'a `standing guidance unchanged (revision N).` result means what you last read still applies; ' +
+        'a `standing guidance unchanged (revision N).` result means the guidance you already have still applies; ' +
         '`no standing guidance.` means no guidance is in force — any earlier guidance is withdrawn.'
       : '';
     this.systemContent = opts.extraSystemPrompt

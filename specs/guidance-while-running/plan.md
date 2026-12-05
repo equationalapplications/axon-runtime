@@ -1267,9 +1267,10 @@ git commit -m "feat(server): POST /jobs/:id/guidance with validate-first two-ste
 
 ### Task 7: Client HTTP method (D10)
 
-> Stage-close note (2026-12-05): the `delivered` field below was renamed
-> `stored` at the Opus T3 fold (D13/invariant-8 alignment — a 202 means stored,
-> never read). The `delivered` spelling in this section is superseded.
+> Stage-close note (2026-12-05): the `delivered` field in this section and in
+> the Task 8 action snippet below was renamed `stored` at the Opus T3 fold
+> (D13/invariant-8 alignment — a 202 means stored, never read). The
+> `delivered` spelling is superseded.
 
 **Files:**
 - Modify: `src/client/http.ts` (new method after `cancel`, line 115)

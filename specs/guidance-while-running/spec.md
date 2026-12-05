@@ -12,8 +12,8 @@ carry CONFIRMED (link/close #59 on merge); D12 B2-lite DEFERRED as
 recommended — with the added requirement that the `get_guidance` tool
 description / harness prompt gives the model clear guidance on when to poll,
 and B2-lite stays noted as the clean follow-up lever if models under-poll
-during long shell loops. Implementation on this same PR: complete 2026-12-05
-(merge held for owner's final word — see Status).
+during long shell loops. Implementation on this same PR: complete 2026-12-05,
+merge held for the owner's final word.
 **Revision:** r3.2 (owner gate). r3 — T3 Opus review (REQUEST CHANGES, 4 MAJOR / 5 MINOR,
 $0.64/11 turns) folded in r2; T4 Fable SPEC gate (REQUEST CHANGES,
 4 MAJOR / 5 MINOR, $2.93/30 turns, effort high) folded in r3. Fable's

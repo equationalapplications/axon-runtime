@@ -3,7 +3,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeExtraSystemPrompt, startWorker } from '../src/worker.js';
-import { GuidanceStore } from '../src/service/guidance-store.js';
+import type { Workspace, RunResult } from '../src/executor/types.js';
+
+const constructed: GuidanceStoreSpy[] = vi.hoisted(() => []);
+
+interface GuidanceStoreSpy {
+  open: ReturnType<typeof vi.fn>;
+  update: ReturnType<typeof vi.fn>;
+  read: ReturnType<typeof vi.fn>;
+  close: ReturnType<typeof vi.fn>;
+}
+
+interface LocalExecutorCtor {
+  cfg: unknown;
+  deps: { guidanceStore?: unknown };
+  kind: string;
+}
+const localExecutorCtors: LocalExecutorCtor[] = vi.hoisted(() => []);
 describe('describeExtraSystemPrompt', () => {
   it('reports presence with a byte count', () => {
     expect(describeExtraSystemPrompt({ extraSystemPrompt: 'HOUSE RULES' })).toBe('set (11 bytes)');
@@ -32,23 +48,38 @@ describe('describeExtraSystemPrompt', () => {
 });
 
 
-// --- startWorker wiring: the pool and the server must hit the SAME
-// GuidanceStore instance (Opus T4 fold m2/m3). vi.mock replaces the store with
-// a spy-recording class; behavioral proof: submit via HTTP -> open() spy fires
-// on the single constructed instance (pool leg); push via HTTP -> update()
-// spy fires on it (server leg). The executor leg (store -> adapter reader) is
-// covered by tests/executor/local.test.ts.
+// --- startWorker wiring: executor, pool and server must hit the SAME
+// GuidanceStore instance (Fable delta fold m1/m2). vi.mock replaces the store
+// and the LocalExecutor with spy-recording classes; behavioral proof:
+// construction counts (exactly one store), LocalExecutor deps carry THAT
+// instance (executor leg), submit fires open() on it (pool leg), a push fires
+// update() on it (server leg).
 vi.mock('../src/service/guidance-store.js', () => {
-  const constructed: GuidanceStoreType[] = [];
   class MockGuidanceStore {
-    static constructed = constructed;
     open = vi.fn();
     update = vi.fn((): number | null => null);
     read = vi.fn((): undefined => undefined);
     close = vi.fn();
-    constructor() { constructed.push(this as unknown as GuidanceStoreType); }
+    constructor() { constructed.push(this); }
   }
   return { GuidanceStore: MockGuidanceStore };
+});
+
+vi.mock('../src/executor/local.js', () => {
+  class LocalExecutor {
+    kind = 'local';
+    cfg: unknown;
+    deps: { guidanceStore?: unknown };
+    constructor(cfg: unknown, deps: { guidanceStore?: unknown } = {}) {
+      this.cfg = cfg;
+      this.deps = deps;
+      localExecutorCtors.push(this);
+    }
+    async prepare(): Promise<Workspace> { throw new Error('not used in wiring tests'); }
+    async run(): Promise<RunResult> { throw new Error('not used in wiring tests'); }
+    async teardown(): Promise<void> {}
+  }
+  return { LocalExecutor };
 });
 
 describe('startWorker guidance wiring', () => {
@@ -76,17 +107,18 @@ describe('startWorker guidance wiring', () => {
     home = '';
   });
 
-  it('flag ON: ONE store instance; pool submit hits open(), server push hits update()', async () => {
+  it('flag ON: ONE store instance wired to executor, pool and server', async () => {
     writeConfig(true);
-    vi.stubEnv('AXON_EXECUTOR', 'fake');
     vi.stubEnv('AXON_WIRE_TOKEN', 'tok');
+    const storesBefore = constructed.length;
+    const execsBefore = localExecutorCtors.length;
     const app = await startWorker(configPath, 0);
     try {
-      expect(GuidanceStore.constructed).toHaveLength(1);
-      const instance = GuidanceStore.constructed[0] as unknown as {
-        open: ReturnType<typeof vi.fn>;
-        update: ReturnType<typeof vi.fn>;
-      };
+      expect(constructed).toHaveLength(storesBefore + 1); // exactly one store for the whole worker
+      expect(localExecutorCtors).toHaveLength(execsBefore + 1);
+      const instance = constructed[constructed.length - 1];
+      // EXECUTOR leg: LocalExecutor's deps carry THAT instance.
+      expect(localExecutorCtors[localExecutorCtors.length - 1].deps.guidanceStore).toBe(instance);
       const res = await app.inject({
         method: 'POST', url: '/jobs',
         headers: { authorization: 'Bearer tok' },
@@ -97,7 +129,7 @@ describe('startWorker guidance wiring', () => {
           output: 'report',
         },
       });
-      expect([202, 400]).toContain(res.statusCode); // accepted (202) proves admission
+      expect(res.statusCode).toBe(202); // admitted
       // POOL leg: the submit path called open() on THE constructed instance.
       expect(instance.open).toHaveBeenCalledTimes(1);
       expect(instance.open.mock.calls[0][0]).toBe('3f1a6b8e-0000-4000-8000-0000000000e1');
@@ -118,10 +150,10 @@ describe('startWorker guidance wiring', () => {
     writeConfig(false);
     vi.stubEnv('AXON_EXECUTOR', 'fake');
     vi.stubEnv('AXON_WIRE_TOKEN', 'tok');
-    const before = GuidanceStore.constructed.length;
+    const before = constructed.length;
     const app = await startWorker(configPath, 0);
     try {
-      expect(GuidanceStore.constructed).toHaveLength(before);
+      expect(constructed).toHaveLength(before);
     } finally {
       await app.close();
     }

@@ -822,7 +822,7 @@ describe('tool dispatch by name (D3)', () => {
     expect(desc).toContain('long shell loop');
     expect(desc).toContain('The latest result replaces all earlier standing guidance');
     expect(desc).toContain('`no standing guidance.` means no guidance is in force');
-    expect(desc).toContain('standing guidance unchanged (revision N).` result means what you last read still applies');
+    expect(desc).toContain('the guidance you already have still applies');
   });
 
   it('flag-dependent harness version constants are pinned (D8)', () => {
