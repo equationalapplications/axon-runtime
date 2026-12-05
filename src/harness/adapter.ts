@@ -4,8 +4,11 @@ import { DEFAULT_MAX_RETRIES, DEFAULT_REQUEST_TIMEOUT_MS, type DeployConfig } fr
 import type { ExitReason, JobRequest } from '../contract/schema.js';
 import { renderGuidance } from '../contract/guidance.js';
 import type { Workspace } from '../executor/types.js';
+import type { GuidanceRead } from '../service/guidance-store.js';
 
 export const HARNESS_VERSION = 'deepseek-harness-0.1';
+/** Selected executor-side from cfg.midJobGuidance — the adapter never sees the deploy config (spec D8). */
+export const HARNESS_VERSION_WITH_GUIDANCE = 'deepseek-harness-0.2';
 
 /** USD per 1M tokens. Estimates only — see the spec's trust boundary note. */
 const RATE_IN_PER_MTOK = 0.14;
@@ -28,20 +31,34 @@ interface ChatMessage {
   tool_call_id?: string;
 }
 
-const TOOLS = [
-  {
-    type: 'function',
-    function: {
-      name: 'run_shell',
-      description: 'Run a shell command in the repository worktree and return its combined output.',
-      parameters: {
-        type: 'object',
-        properties: { command: { type: 'string' } },
-        required: ['command'],
-      },
+const RUN_SHELL_TOOL = {
+  type: 'function',
+  function: {
+    name: 'run_shell',
+    description: 'Run a shell command in the repository worktree and return its combined output.',
+    parameters: {
+      type: 'object',
+      properties: { command: { type: 'string' } },
+      required: ['command'],
     },
   },
-];
+} as const;
+
+/** Flag-on only. Per spec D12: says when to poll and that a read is NOT cheap. */
+const GET_GUIDANCE_TOOL = {
+  type: 'function',
+  function: {
+    name: 'get_guidance',
+    description:
+      'Read the current standing guidance from the dispatcher. This read is NOT cheap: ' +
+      'each call consumes a harness step and a full-context request. Poll it when you enter ' +
+      'a new area of the codebase, or before resuming after a long shell loop, to check for updated standing guidance.',
+    parameters: { type: 'object', properties: {}, required: [] },
+  },
+} as const;
+
+/** Flag-off nodes keep the singleton byte-for-byte (invariant 5). */
+const TOOLS = [RUN_SHELL_TOOL];
 
 interface ChatCompletionBody {
   model?: string;
@@ -86,6 +103,8 @@ export class HarnessAdapter {
   private readonly maxRetries: number;
   private readonly baseBackoffMs: number;
   private readonly systemContent: string;
+  private readonly readGuidance?: () => GuidanceRead;
+  private readonly tools: Array<typeof RUN_SHELL_TOOL | typeof GET_GUIDANCE_TOOL>;
 
   constructor(opts: {
     endpoint: DeployConfig['endpoint'];
@@ -94,6 +113,8 @@ export class HarnessAdapter {
     onStep?: (step: number, costUsd: number) => void;
     /** Test-facing: shrinks the exponential backoff schedule so real-timer tests stay fast. */
     baseBackoffMs?: number;
+    /** Present only when mid_job_guidance is enabled; its presence adds the tool + prompt sentence. */
+    readGuidance?: () => GuidanceRead;
   }) {
     this.endpoint = opts.endpoint;
     this.fetchImpl = opts.fetchImpl ?? fetch;
@@ -104,9 +125,16 @@ export class HarnessAdapter {
     // Built once per adapter; the composed system message still rides in
     // every request body like the rest of `messages` (code hygiene, not a
     // token saving — see the system-prompt extension spec §Design).
+    this.readGuidance = opts.readGuidance;
+    this.tools = opts.readGuidance ? [...TOOLS, GET_GUIDANCE_TOOL] : TOOLS;
+    const guidanceSentence = opts.readGuidance
+      ? ' Standing guidance may be updated while you work: call get_guidance when you enter a new area ' +
+        'of the codebase or before resuming after a long shell loop. Each get_guidance read consumes ' +
+        'a harness step and a full-context request, so do not poll gratuitously.'
+      : '';
     this.systemContent = opts.extraSystemPrompt
-      ? `${SYSTEM_PROMPT}\n\n${opts.extraSystemPrompt}`
-      : SYSTEM_PROMPT;
+      ? `${SYSTEM_PROMPT}${guidanceSentence}\n\n${opts.extraSystemPrompt}`
+      : `${SYSTEM_PROMPT}${guidanceSentence}`;
   }
 
   async run(ws: Workspace, job: JobRequest, signal: AbortSignal): Promise<HarnessOutcome> {
@@ -144,7 +172,7 @@ export class HarnessAdapter {
               authorization: `Bearer ${this.endpoint.apiKey}`,
               'content-type': 'application/json',
             },
-            body: JSON.stringify({ model: this.endpoint.model, messages, tools: TOOLS }),
+            body: JSON.stringify({ model: this.endpoint.model, messages, tools: this.tools }),
             // Job signal stays authoritative via AbortSignal.any: cancellation
             // and the pool wall-clock cut into a hung request immediately.
             signal: AbortSignal.any([signal, AbortSignal.timeout(this.requestTimeoutMs)]),
@@ -264,7 +292,7 @@ export class HarnessAdapter {
         messages.push({
           role: 'tool',
           tool_call_id: call.id,
-          content: await this.runTool(ws, call.function.arguments),
+          content: await this.runTool(ws, call.function.name, call.function.arguments),
         });
       }
 
@@ -331,7 +359,27 @@ export class HarnessAdapter {
     });
   }
 
-  private async runTool(ws: Workspace, rawArgs: string): Promise<string> {
+  /**
+   * Dispatch BY NAME in both flag states (spec D3): run_shell keeps the shell
+   * path; get_guidance reads worker-local memory in-process and never touches
+   * the job shell or the ws.dir workspace guard; any other name — in either
+   * flag state — never reaches execa.
+   */
+  private async runTool(ws: Workspace, name: string, rawArgs: string): Promise<string> {
+    if (name === 'run_shell') return this.runShell(ws, rawArgs);
+    if (name === 'get_guidance' && this.readGuidance) return this.getGuidance();
+    return `error: unknown tool ${name}`;
+  }
+
+  /** Empty snapshot wins over the unchanged rule; unchanged re-reads cost one line (spec D5/D6). */
+  private getGuidance(): string {
+    const snap = this.readGuidance!();
+    if (snap.items.length === 0) return 'no standing guidance.';
+    if (!snap.changed) return `standing guidance unchanged (revision ${snap.revision}).`;
+    return `${renderGuidance(snap.items)}\n(revision ${snap.revision})`;
+  }
+
+  private async runShell(ws: Workspace, rawArgs: string): Promise<string> {
     if (!ws.dir) return 'error: this job has no workspace';
     let command: string;
     try {

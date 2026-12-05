@@ -2,7 +2,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SYSTEM_PROMPT, HarnessAdapter } from '../../src/harness/adapter.js';
+import { SYSTEM_PROMPT, HARNESS_VERSION, HARNESS_VERSION_WITH_GUIDANCE, HarnessAdapter } from '../../src/harness/adapter.js';
+import type { GuidanceRead } from '../../src/service/guidance-store.js';
+import { GUIDANCE_END_LINE } from '../../src/contract/guidance.js';
 import { CONTRACT_VERSION, type JobRequest } from '../../src/contract/schema.js';
 import type { Workspace } from '../../src/executor/types.js';
 
@@ -667,5 +669,159 @@ describe('HarnessAdapter extra system prompt', () => {
     for (const body of captured) {
       expect(body.messages[0]).toEqual({ role: 'system', content: SYSTEM_PROMPT + '\n\nHOUSE RULE' });
     }
+  });
+});
+
+function assistantNamedToolCall(name: string, args: Record<string, unknown> = {}) {
+  return {
+    model: 'deepseek/deepseek-chat',
+    choices: [{
+      finish_reason: 'tool_calls',
+      message: {
+        role: 'assistant', content: null,
+        tool_calls: [{ id: 'c1', type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+      },
+    }],
+    usage: { prompt_tokens: 10, completion_tokens: 5 },
+  };
+}
+
+describe('tool dispatch by name (D3)', () => {
+  /** Two-turn stub: records every request body, answers responses in order. */
+  function recordingFetch(responses: unknown[]): { fetchImpl: typeof fetch; seen: any[] } {
+    const seen: any[] = [];
+    let i = 0;
+    const fetchImpl = (async (_u: unknown, init?: RequestInit) => {
+      if (init?.body) seen.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify(responses[Math.min(i++, responses.length - 1)]),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    return { fetchImpl, seen };
+  }
+
+  const toolMsgIn = (body: any) => body.messages.find((m: any) => m.role === 'tool');
+
+  it('flag OFF: the request tools array is exactly the run_shell singleton (invariant 5)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantDone('done')]);
+    const adapter = new HarnessAdapter({ endpoint, fetchImpl });
+    await adapter.run(ws(), job(), new AbortController().signal);
+    expect(seen[0].tools).toHaveLength(1);
+    expect(seen[0].tools[0].function.name).toBe('run_shell');
+    expect(seen[0].tools[0].function.description).toBe('Run a shell command in the repository worktree and return its combined output.');
+  });
+
+  it('flag OFF: an unknown tool name answers `error: unknown tool <name>` and no shell runs (D3)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantNamedToolCall('deploy_to_prod'), assistantDone('done')]);
+    const adapter = new HarnessAdapter({ endpoint, fetchImpl });
+    const outcome = await adapter.run(ws(), job(), new AbortController().signal);
+    expect(outcome.exitReason).toBe('completed');
+    expect(toolMsgIn(seen[1]).content).toBe('error: unknown tool deploy_to_prod');
+  });
+
+  it('flag OFF: a hallucinated get_guidance call answers the unknown-tool error too (no reader wired)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantNamedToolCall('get_guidance'), assistantDone('done')]);
+    const adapter = new HarnessAdapter({ endpoint, fetchImpl });
+    const outcome = await adapter.run(ws(), job(), new AbortController().signal);
+    expect(outcome.exitReason).toBe('completed');
+    expect(toolMsgIn(seen[1]).content).toBe('error: unknown tool get_guidance');
+  });
+
+  it('flag ON: the tools array gains get_guidance after run_shell', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantDone('done')]);
+    const adapter = new HarnessAdapter({
+      endpoint, fetchImpl, readGuidance: () => ({ revision: 1, items: [], changed: false }),
+    });
+    await adapter.run(ws(), job(), new AbortController().signal);
+    expect(seen[0].tools.map((t: any) => t.function.name)).toEqual(['run_shell', 'get_guidance']);
+  });
+
+  it('flag ON: a changed snapshot returns the full render under the closing fence, plus its revision (D6)', async () => {
+    const items = [{ text: 'prefer vitest mocks' }];
+    const { fetchImpl, seen } = recordingFetch([assistantNamedToolCall('get_guidance'), assistantDone('done')]);
+    const adapter = new HarnessAdapter({
+      endpoint, fetchImpl, readGuidance: () => ({ revision: 2, items, changed: true }),
+    });
+    const outcome = await adapter.run(ws(), job(), new AbortController().signal);
+    expect(outcome.exitReason).toBe('completed');
+    expect(toolMsgIn(seen[1]).content).toBe(
+      `Standing guidance (verbatim, from the dispatcher):\n- prefer vitest mocks\n${GUIDANCE_END_LINE}\n(revision 2)`,
+    );
+  });
+
+  it('an unchanged snapshot (marker === revision) answers the one-line unchanged message (D6)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantNamedToolCall('get_guidance'), assistantDone('done')]);
+    const adapter = new HarnessAdapter({
+      endpoint, fetchImpl, readGuidance: () => ({ revision: 1, items: [{ text: 'g' }], changed: false }),
+    });
+    await adapter.run(ws(), job(), new AbortController().signal);
+    expect(toolMsgIn(seen[1]).content).toBe('standing guidance unchanged (revision 1).');
+  });
+
+  it('an EMPTY snapshot answers "no standing guidance." — empty wins over unchanged (D6)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantNamedToolCall('get_guidance'), assistantDone('done')]);
+    const adapter = new HarnessAdapter({
+      endpoint, fetchImpl, readGuidance: () => ({ revision: 1, items: [], changed: false }),
+    });
+    await adapter.run(ws(), job(), new AbortController().signal);
+    expect(toolMsgIn(seen[1]).content).toBe('no standing guidance.');
+  });
+
+  it('get_guidance is EXEMPT from the ws.dir workspace guard (D3)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantNamedToolCall('get_guidance'), assistantDone('done')]);
+    const adapter = new HarnessAdapter({
+      endpoint, fetchImpl, readGuidance: () => ({ revision: 1, items: [{ text: 'g' }], changed: true }),
+    });
+    const noDir: Workspace = { jobId: 'j', dir: null };
+    const outcome = await adapter.run(noDir, job(), new AbortController().signal);
+    expect(outcome.exitReason).toBe('completed');
+    // Not the workspace-guard error — the guidance render came back.
+    expect(toolMsgIn(seen[1]).content).toContain('Standing guidance (verbatim, from the dispatcher):');
+  });
+
+  it('run_shell still dispatches by name on a flag-on node (byte-pure output, D12)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantToolCall('true'), assistantDone('done')]);
+    const adapter = new HarnessAdapter({
+      endpoint, fetchImpl, readGuidance: () => ({ revision: 1, items: [], changed: false }),
+    });
+    const outcome = await adapter.run(ws(), job(), new AbortController().signal);
+    expect(outcome.exitReason).toBe('completed');
+    expect(toolMsgIn(seen[1]).content).toBe('');
+  });
+
+  it('the flag-on system prompt gains exactly the polling sentence (D12)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantDone('done')]);
+    const adapter = new HarnessAdapter({
+      endpoint, fetchImpl, readGuidance: () => ({ revision: 1, items: [], changed: false }),
+    });
+    await adapter.run(ws(), job(), new AbortController().signal);
+    expect(seen[0].messages[0].role).toBe('system');
+    expect(seen[0].messages[0].content).toContain(
+      'call get_guidance when you enter a new area of the codebase or before resuming after a long shell loop',
+    );
+    expect(seen[0].messages[0].content).toContain('Each get_guidance read consumes a harness step and a full-context request');
+  });
+
+  it('the flag-off system prompt stays byte-identical to SYSTEM_PROMPT (invariant 5)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantDone('done')]);
+    const adapter = new HarnessAdapter({ endpoint, fetchImpl });
+    await adapter.run(ws(), job(), new AbortController().signal);
+    expect(seen[0].messages[0].content).toBe(SYSTEM_PROMPT);
+  });
+
+  it('the get_guidance tool description says the read is NOT cheap and when to poll (D12)', async () => {
+    const { fetchImpl, seen } = recordingFetch([assistantDone('done')]);
+    const adapter = new HarnessAdapter({
+      endpoint, fetchImpl, readGuidance: () => ({ revision: 1, items: [], changed: false }),
+    });
+    await adapter.run(ws(), job(), new AbortController().signal);
+    const desc = seen[0].tools.find((t: any) => t.function.name === 'get_guidance').function.description;
+    expect(desc).toContain('NOT cheap');
+    expect(desc).toContain('new area of the codebase');
+    expect(desc).toContain('long shell loop');
+  });
+
+  it('flag-dependent harness version constants are pinned (D8)', () => {
+    expect(HARNESS_VERSION).toBe('deepseek-harness-0.1');
+    expect(HARNESS_VERSION_WITH_GUIDANCE).toBe('deepseek-harness-0.2');
   });
 });
