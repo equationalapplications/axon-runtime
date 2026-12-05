@@ -365,6 +365,7 @@ describe('JobPool guidance-store lifecycle', () => {
     const h = makePool(new FakeExecutor(), {}, gs);
     h.pool.submit(body(A, { guidance: [{ text: 'prefer vitest mocks' }] } as Partial<JobRequest>));
     expect(gs.read(A)).toMatchObject({ revision: 1, changed: false });
+    expect(gs.read(A)?.items).toEqual([{ text: 'prefer vitest mocks' }]);
     await h.pool.drain();
   });
 
@@ -385,6 +386,47 @@ describe('JobPool guidance-store lifecycle', () => {
     await blocking.started;
     expect(gs.update(A, [{ text: 'mid-job update' }])).toBe(2);
     blocking.finish();
+    await h.pool.drain();
+  });
+
+  it('a push is accepted while prepare() is still pending (D13 — store open is at submit)', async () => {
+    class PrepareBlockingExecutor implements Executor {
+      readonly kind = 'fake' as const;
+      readonly prepared: Promise<void>;
+      private resolvePrepared!: () => void;
+      private release!: () => void;
+      private gate = new Promise<void>((r) => { this.release = r; });
+
+      constructor() {
+        this.prepared = new Promise<void>((r) => { this.resolvePrepared = r; });
+      }
+
+      async prepare(job: JobRequest): Promise<Workspace> {
+        this.resolvePrepared();
+        await this.gate;
+        return { jobId: job.job_id, dir: null };
+      }
+
+      async run(_ws: Workspace, job: JobRequest): Promise<RunResult> {
+        return {
+          output: job.output, patch: null, summary: 'blocked',
+          exitReason: 'completed', harnessSteps: 1, tokensIn: 0, tokensOut: 0,
+          costUsd: 0, modelId: 'fake', endpointBaseUrl: 'fake://local', harnessVersion: 'fake',
+        };
+      }
+
+      async teardown(): Promise<void> {}
+      finish(): void { this.release(); }
+    }
+
+    const gs = new GuidanceStore();
+    const slow = new PrepareBlockingExecutor();
+    const h = makePool(slow, {}, gs);
+    h.pool.submit(body(A));
+    await slow.prepared;
+    // prepare() has started but not returned; the store entry already exists.
+    expect(gs.update(A, [{ text: 'during prepare' }])).toBe(2);
+    slow.finish();
     await h.pool.drain();
   });
 });
