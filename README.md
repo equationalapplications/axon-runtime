@@ -43,19 +43,26 @@ placement are in progress.
 1. The controller sends a versioned **job request**: repo, ref, goal, optional
    context files, constraints (`max_harness_steps`, `timeout_seconds`,
    `max_spend_usd`), and the output it wants (`patch` or `report`).
-2. The worker validates it with Zod, checks the repo allowlist and the node's
+2. On a node with `mid_job_guidance` enabled, the controller may also POST
+   updated standing guidance to a running job — a second dispatcher→worker
+   data flow over the same authenticated loopback service. Success means the
+   update was **stored**, not that the model read it (the model may never
+   read a stored update). The snapshot is in-memory: a push lost to a worker
+   restart stays lost.
+3. The worker validates it with Zod, checks the repo allowlist and the node's
    ceilings, and admits it against the node's daily spend cap, or returns a
    typed rejection (`repo_not_allowlisted`, `queue_full`, `budget_exhausted`, …).
-3. The worker checks the ref out into a fresh worktree from a shared bare
+4. The worker checks the ref out into a fresh worktree from a shared bare
    mirror, then runs a tool loop against the configured model endpoint. The
-   only tool is `run_shell`, scoped to the worktree.
-4. Every model step is written to a durable spend ledger before the job's
+   only tool is `run_shell`, scoped to the worktree — plus one read-only
+   `get_guidance` tool when the node enables `mid_job_guidance` (below).
+5. Every model step is written to a durable spend ledger before the job's
    cost checkpoint, so the daily cap never undercounts, even across crashes.
-5. The job ends in an **envelope**: status, exit reason (`completed`,
+6. The job ends in an **envelope**: status, exit reason (`completed`,
    `step_cap`, `timeout`, `budget_exceeded`, `cancelled`, …), the diff (inline
    or as an artifact), and telemetry (tokens, cost estimate, duration, model,
    runtime and harness versions).
-6. The controller records every dispatch and envelope in its own ledger.
+7. The controller records every dispatch and envelope in its own ledger.
    Routing stays explicit: every dispatch names its target node.
 
 ## Security model
@@ -69,8 +76,9 @@ placement are in progress.
 - **No push access.** Work comes back as a diff; the worker never pushes.
 - **Secrets by reference.** Config files name environment variables
   (`bearer_token_env`, `api_key_env`); secrets never live in config.
-- **Bounded input and output.** Goal, context, guidance, and inline patch
-  sizes are capped per node.
+- **Bounded input and output.** Goal, context, guidance (dispatch-time and
+  mid-job updates alike — each update is a complete replacement under the
+  same byte cap), and inline patch sizes are capped per node.
 - **Crash recovery.** On startup, jobs left `running` are marked
   `interrupted`, orphaned worktrees are removed, and expired artifacts are
   purged.
@@ -99,6 +107,15 @@ One optional field customizes the worker's standing instructions:
   The wording is never logged: startup prints only presence and byte
   count. Job submitters cannot set or override it — it is operator-owned
   and applies to every job on the node.
+
+One boolean enables mid-job guidance:
+
+- **`mid_job_guidance`** (optional boolean, default `false`) — when `true`,
+  the node registers `POST /jobs/:id/guidance`, the harness gains one
+  read-only `get_guidance` tool, and the envelope reports harness version
+  `deepseek-harness-0.2` (jobs on a flag-off node keep `0.1` byte for byte).
+  Each push is a complete replacement of the job's standing guidance under
+  the node's `max_guidance_bytes`. An empty list `[]` clears the guidance.
 
 ## Quick start
 
@@ -166,6 +183,7 @@ To run an Axon worker on a dedicated Android device via Termux:
 | POST | `/jobs` | Submit a job (idempotent on `job_id`) |
 | GET | `/jobs/:id` | Current status or final envelope |
 | POST | `/jobs/:id/cancel` | Cancel a running job |
+| POST | `/jobs/:id/guidance` | Push updated standing guidance to a running job (flag-on nodes; 400/409/202 contract) |
 | GET | `/jobs/:id/artifact?id=` | Fetch an artifact such as `patch.diff` |
 
 The contract lives in [`src/contract/schema.ts`](src/contract/schema.ts)
