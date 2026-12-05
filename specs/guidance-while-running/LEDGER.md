@@ -1,7 +1,7 @@
 # LEDGER — guidance-while-running (PR #60)
 
 **Spec:** [spec.md](./spec.md) r3.2 (APPROVED 2026-12-05) · **Plan:** [plan.md](./plan.md) (Tasks 1–10)
-**In flight:** Task 8 (CLI update-guidance) dispatched.
+**In flight:** Task 9 (README) dispatched.
 
 One checkbox per plan task; ticked only after that task's verification passes (controller-run gates + review disposition). Evidence link per tick.
 
@@ -12,6 +12,6 @@ One checkbox per plan task; ticked only after that task's verification passes (c
 - [x] Task 5: LocalExecutor wiring — reader + flag-dependent harness version (D8/D11) — commits `7cc63dd` + folds `331e76d`/fold2; controller gates green (298 tests, typecheck+build rc0); T1.5 Haiku depth-high: REQUEST CHANGES -> 1 MINOR fixed (unopened-job fallback + discriminating test), 1 MAJOR adjudicated accepted-transient (worker wiring = Task 6, this same PR; flag-driven version is D8's letter)
 - [x] Task 6: Server route + worker wiring (D2/D4/D9) — commit `780aac9` + fold; controller gates green (308 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.011); 2 test-side MINORs folded (dispatch-202 assert + harness teardown); resolves Task 5's MAJOR (worker wiring) in-tree
 - [x] Task 7: Client HTTP method (D10) — commit `e2823f9` + fold; controller gates green (313 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.005); 1 MINOR folded (non-JSON error-body guard, RED-verified)
-- [ ] Task 8: CLI `update-guidance` subcommand with arg-parse mutual exclusion (D10 owner amendment)
+- [x] Task 8: CLI `update-guidance` subcommand with arg-parse mutual exclusion (D10 owner amendment) — commit `1f0fcea` + fold; controller gates green (318 tests, typecheck+build rc0); T1.5 Haiku depth-high: APPROVE WITH NITS ($0.004); MINOR adjudicated: filename kept (plan-mandated) + scope comment; action-mock tests = documented follow-up
 - [ ] Task 9: README updates (investigation §7 + D13)
 - [ ] Task 10: Carry the missed step-8 cleanup — guidance-in-job spec Status flip (issue #59)
