@@ -132,13 +132,18 @@ export class AxonClient {
     });
     if (res.status === 202) return { stored: true };
     if (res.status === 400 || res.status === 409) {
-      let body: { reason?: string; error?: string } = {};
+      let reason: string | undefined;
       try {
-        body = (await res.json()) as { reason?: string; error?: string };
+        const parsed: unknown = await res.json();
+        if (parsed !== null && typeof parsed === 'object') {
+          const body = parsed as { reason?: unknown; error?: unknown };
+          if (typeof body.reason === 'string') reason = body.reason;
+          else if (typeof body.error === 'string') reason = body.error;
+        }
       } catch {
         // non-JSON body (e.g. a proxy's HTML error page) — use the fallback reason
       }
-      return { stored: false, reason: body.reason ?? body.error ?? `unexpected ${res.status} body` };
+      return { stored: false, reason: reason ?? `unexpected ${res.status} body` };
     }
     throw new Error(`axon: unexpected ${res.status} pushing guidance to job ${jobId}` +
       (res.status === 404 ? ' (mid_job_guidance not enabled on the node, or an older runtime)' : ''));

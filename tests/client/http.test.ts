@@ -211,6 +211,14 @@ describe('updateGuidance', () => {
     expect(await c2.updateGuidance('j1', items)).toEqual({ stored: false, reason: 'unexpected 400 body' });
   });
 
+  it('maps a JSON-null 409 body to stored:false with the fallback reason', async () => {
+    vi.stubGlobal('fetch', (async () =>
+      new Response('null', { status: 409 })
+    ) as unknown as typeof fetch);
+    const c3 = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });
+    expect(await c3.updateGuidance('j1', items)).toEqual({ stored: false, reason: 'unexpected 409 body' });
+  });
+
   it('throws on an unexpected status (e.g. 404 flag-off node — no silent loss)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
     const c = new AxonClient({ baseUrl: 'https://node.example', token: 'tok' });

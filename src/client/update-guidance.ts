@@ -63,7 +63,13 @@ export async function runUpdateGuidance(
   resolveClient: (nodeId: string) => { client: UpdateGuidanceClient },
   io: RunUpdateGuidanceIo = defaultIo,
 ): Promise<void> {
-  const nodeId = new Ledger(deps.ledgerPath).nodeFor(deps.jobId);
+  const ledger = new Ledger(deps.ledgerPath);
+  let nodeId: string | undefined;
+  try {
+    nodeId = ledger.nodeFor(deps.jobId);
+  } finally {
+    ledger.close(); // release the sqlite handle before any network call
+  }
   if (!nodeId) throw new Error(`axon: ledger has no node for job ${deps.jobId}`);
   const { client } = resolveClient(nodeId);
   const result = await client.updateGuidance(deps.jobId, deps.guidance);

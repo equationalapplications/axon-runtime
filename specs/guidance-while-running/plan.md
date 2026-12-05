@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - `CONTRACT_VERSION` stays 3. No JobRequest field, no envelope field, no telemetry FIELD, no ledger column grows (D8).
-- No ledger column; no new writable surface (invariant 1); no new egress — the worker still binds loopback only and initiates no connection (invariant 2).
+- No ledger column; no new writable surface (invariant 1); no new worker→dispatcher egress — the worker still binds loopback only and adds no worker-initiated connection to the dispatcher (invariant 2); the configured model endpoint remains the worker's only outbound connection.
 - Flag-off node byte-for-byte identical: route table (no `/jobs/:id/guidance` route registered), tools array (singleton `run_shell`), SYSTEM_PROMPT, and `HARNESS_VERSION = 'deepseek-harness-0.1'` (D2, D3, D8, invariant 5). `HARNESS_VERSION = 'deepseek-harness-0.2'` only when the flag is on, selected executor-side in src/executor/local.ts from `cfg.midJobGuidance` (D8).
 - `Executor.run` signature stays `(ws, job, signal)` (D11). The guidance store is passed via constructors, never via `run()` (D11). `src/executor/types.ts` and `src/executor/fake.ts` are untouched.
 - `get_guidance` executes IN-PROCESS in the adapter. It NEVER runs in the job shell, and it is exempt from the `ws.dir` workspace guard (D3, invariant 3). Unknown tool name → the string `error: unknown tool <name>`, never spawns a shell (D3).
@@ -322,6 +322,12 @@ git commit -m "feat(service): GuidanceStore with revision/marker snapshot semant
 ---
 
 ### Task 3: Pool wiring — open at submit, close on settle (D5/D11/D13)
+
+> Stage-close note (2026-12-05): tests that push mid-job then call
+> `pool.drain()` must release the blocked executor (`blocking.finish()`)
+> BEFORE draining — `drain()` waits on the blocked executor. The in-test
+> `drain()` ordering below is superseded by that rule (applied in the landed
+> tests).
 
 **Files:**
 - Modify: `src/service/pool.ts` (`PoolOptions` lines 12-19; `submit` lines 41-71)

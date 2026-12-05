@@ -51,7 +51,7 @@ const GET_GUIDANCE_TOOL = {
     name: 'get_guidance',
     description:
       'Read the current standing guidance from the dispatcher. This read is NOT cheap: ' +
-      'each call consumes a harness step and a full-context request. Poll it when you enter ' +
+      'each assistant turn that calls it consumes one harness step and a full-context request. Poll it when you enter ' +
       'a new area of the codebase, or before resuming after a long shell loop, to check for updated standing guidance. ' +
       'The latest result replaces all earlier standing guidance, including any guidance block in your task prompt; ' +
       'a `standing guidance unchanged (revision N).` result means the guidance you already have still applies; ' +
@@ -132,8 +132,8 @@ export class HarnessAdapter {
     this.tools = opts.readGuidance ? [...TOOLS, GET_GUIDANCE_TOOL] : TOOLS;
     const guidanceSentence = opts.readGuidance
       ? ' Standing guidance may be updated while you work: call get_guidance when you enter a new area ' +
-        'of the codebase or before resuming after a long shell loop. Each get_guidance read consumes ' +
-        'a harness step and a full-context request, so do not poll gratuitously. The latest get_guidance result ' +
+        'of the codebase or before resuming after a long shell loop. Each assistant turn that calls ' +
+        'get_guidance consumes one harness step and a full-context request, so do not poll gratuitously. The latest get_guidance result ' +
         'replaces all earlier standing guidance, including the guidance block in your task prompt; ' +
         'a `standing guidance unchanged (revision N).` result means the guidance you already have still applies; ' +
         '`no standing guidance.` means no guidance is in force — any earlier guidance is withdrawn.'

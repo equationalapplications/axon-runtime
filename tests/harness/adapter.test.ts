@@ -798,7 +798,7 @@ describe('tool dispatch by name (D3)', () => {
     expect(seen[0].messages[0].content).toContain(
       'call get_guidance when you enter a new area of the codebase or before resuming after a long shell loop',
     );
-    expect(seen[0].messages[0].content).toContain('Each get_guidance read consumes a harness step and a full-context request');
+    expect(seen[0].messages[0].content).toContain('Each assistant turn that calls get_guidance consumes one harness step and a full-context request');
     expect(seen[0].messages[0].content).toContain('The latest get_guidance result replaces all earlier standing guidance');
     expect(seen[0].messages[0].content).toContain('`no standing guidance.` means no guidance is in force');
   });

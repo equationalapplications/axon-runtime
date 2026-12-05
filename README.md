@@ -156,7 +156,8 @@ npx axon metrics  --node node-01
 ```
 
 Update standing guidance on a running job (flag-on nodes; the update is
-**stored**, not guaranteed read):
+**stored**, not guaranteed read). Dispatch WITHOUT `--wait` first — it prints
+the `job_id` you push to, and the job must still be running:
 
 ```bash
 echo '[{"text": "focus on the auth module first"}]' > guidance.json
