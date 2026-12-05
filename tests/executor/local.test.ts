@@ -203,17 +203,21 @@ const getGuidanceResponse = {
   usage: { prompt_tokens: 1, completion_tokens: 1 },
 };
 
-function guidanceStubFetch(): typeof fetch {
+function guidanceStubFetch(seen: unknown[] = []): typeof fetch {
   const responses = [getGuidanceResponse, doneResponse];
   let i = 0;
-  return (async () => new Response(JSON.stringify(responses[Math.min(i++, responses.length - 1)]),
-    { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+  return (async (_u: unknown, init?: RequestInit) => {
+    if (init?.body) seen.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify(responses[Math.min(i++, responses.length - 1)]),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
 }
 
 function runOnce(
   over: { midJobGuidance?: boolean },
   guidanceStore?: GuidanceStore,
   jobId = 'job-1',
+  seen: unknown[] = [],
 ): Promise<RunResult> {
   const cfg: DeployConfig = {
     nodeId: 'n1', home: mkdtempSync(join(tmpdir(), 'axon-loc-')), bearerToken: 'tok',
@@ -225,7 +229,7 @@ function runOnce(
     endpoint: { baseUrl: 'https://x/v1', model: 'm', apiKey: 'k' },
     ...over,
   };
-  const executor = new LocalExecutor(cfg, { fetchImpl: guidanceStubFetch(), guidanceStore });
+  const executor = new LocalExecutor(cfg, { fetchImpl: guidanceStubFetch(seen), guidanceStore });
   const job: JobRequest = {
     contract_version: CONTRACT_VERSION, job_id: jobId, repo: 'repo', ref: 'main', goal: 'g', context: [],
     constraints: { max_harness_steps: 3, timeout_seconds: 60, max_spend_usd: 1 },
@@ -245,9 +249,18 @@ describe('LocalExecutor guidance wiring (D8/D11)', () => {
 
   it('hands the adapter a reader bound to the job when the store is wired', async () => {
     const gs = new GuidanceStore();
-    gs.open('job-1', [{ text: 'prefer vitest mocks' }]);
-    // runOnce wires gs into deps.guidanceStore; the stubbed endpoint model calls get_guidance.
-    const outcome = await runOnce({ midJobGuidance: true }, gs, 'job-1');
+    gs.open('job-1', [{ text: 'initial' }]);
+    // Bump to revision 2 so the poll MUST return the changed render — the only
+    // way the tool message can carry this text is through THIS job's store entry.
+    expect(gs.update('job-1', [{ text: 'prefer vitest mocks' }])).toBe(2);
+    const seen: any[] = [];
+    const outcome = await runOnce({ midJobGuidance: true }, gs, 'job-1', seen);
     expect(outcome.exitReason).toBe('completed');
+    // The get_guidance tool message must carry THIS job's changed snapshot (D11 binding).
+    const toolMsg = seen[1].messages.find((m: any) => m.role === 'tool');
+    expect(toolMsg.content).toContain('prefer vitest mocks');
+    expect(toolMsg.content).toContain('(revision 2)');
+    // The reader moved the job's marker through the store.
+    expect(gs.read('job-1')).toMatchObject({ revision: 2, changed: false });
   });
 });
