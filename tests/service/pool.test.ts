@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { JobPool, errorDetailFor } from '../../src/service/pool.js';
+import { GuidanceStore } from '../../src/service/guidance-store.js';
 import { JobStore } from '../../src/state/store.js';
 import { BudgetGuard } from '../../src/harness/budget.js';
 import { FakeExecutor } from '../../src/executor/fake.js';
@@ -61,7 +62,7 @@ class BlockingExecutor implements Executor {
   finish(): void { this.release(); }
 }
 
-function makePool(executor: Executor, over: Partial<DeployConfig> = {}) {
+function makePool(executor: Executor, over: Partial<DeployConfig> = {}, guidanceStore?: GuidanceStore) {
   const store = new JobStore(join(mkdtempSync(join(tmpdir(), 'axon-pool-')), 'jobs.db'));
   const artifacts = new ArtifactStore(mkdtempSync(join(tmpdir(), 'axon-pool-art-')));
   const merged = { ...cfg, ...over };
@@ -69,7 +70,8 @@ function makePool(executor: Executor, over: Partial<DeployConfig> = {}) {
   return {
     store,
     artifacts,
-    pool: new JobPool({ cfg: merged, store, executor, budget, artifacts, runtimeVersion: '0.1.0' }),
+    guidanceStore,
+    pool: new JobPool({ cfg: merged, store, executor, budget, artifacts, runtimeVersion: '0.1.0', guidanceStore }),
   };
 }
 
@@ -354,5 +356,35 @@ describe('JobPool interrupted recovery (M1)', () => {
     expect(env).toBeDefined();
     expect(env!.status).toBe('interrupted');
     expect(env!.telemetry).toBeNull();
+  });
+});
+
+describe('JobPool guidance-store lifecycle', () => {
+  it('opens the snapshot at submit with the dispatch-time guidance', async () => {
+    const gs = new GuidanceStore();
+    const h = makePool(new FakeExecutor(), {}, gs);
+    h.pool.submit(body(A, { guidance: [{ text: 'prefer vitest mocks' }] } as Partial<JobRequest>));
+    expect(gs.read(A)).toMatchObject({ revision: 1, changed: false });
+    await h.pool.drain();
+  });
+
+  it('closes the snapshot when the job settles (push after settle → null)', async () => {
+    const gs = new GuidanceStore();
+    const h = makePool(new FakeExecutor(), {}, gs);
+    h.pool.submit(body(A));
+    await h.pool.drain();
+    expect(gs.read(A)).toBeUndefined();
+    expect(gs.update(A, [])).toBeNull();
+  });
+
+  it('a push is accepted while the job runs, including during prepare (D13)', async () => {
+    const gs = new GuidanceStore();
+    const blocking = new BlockingExecutor();
+    const h = makePool(blocking, {}, gs);
+    h.pool.submit(body(A));
+    await blocking.started;
+    expect(gs.update(A, [{ text: 'mid-job update' }])).toBe(2);
+    blocking.finish();
+    await h.pool.drain();
   });
 });
