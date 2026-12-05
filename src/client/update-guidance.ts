@@ -1,4 +1,5 @@
 import { loadGuidanceFile } from './guidance-file.js';
+import type { GuidancePushResult } from './http.js';
 import { Ledger } from '../controller/ledger.js';
 import type { GuidanceItem } from '../contract/schema.js';
 
@@ -48,7 +49,7 @@ const defaultIo: RunUpdateGuidanceIo = {
   setExitCode: (code) => { process.exitCode = code; },
 };
 
-type UpdateGuidanceClient = { updateGuidance(jobId: string, guidance: GuidanceItem[]): Promise<{ stored: boolean; reason?: string }> };
+type UpdateGuidanceClient = { updateGuidance(jobId: string, guidance: GuidanceItem[]): Promise<GuidancePushResult> };
 
 /**
  * The update-guidance action body, extracted for testability (spec r3.2 test

@@ -4,8 +4,10 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { parseUpdateGuidanceArgs } from '../../src/client/update-guidance.js';
+import { describe, expect, it, vi } from 'vitest';
+import { parseUpdateGuidanceArgs, runUpdateGuidance } from '../../src/client/update-guidance.js';
+import { Ledger } from '../../src/controller/ledger.js';
+import { newJobId } from '../../src/client/http.js';
 import type { GuidanceItem } from '../../src/contract/schema.js';
 
 function guidanceFile(items: GuidanceItem[]): string {
@@ -47,11 +49,6 @@ describe('update-guidance arg parsing (D10, owner amendment)', () => {
 // --- runUpdateGuidance: the action body (spec r3.2 test list: --job convention,
 // ledger node resolution, exit codes). Node resolution uses a REAL Ledger
 // fixture; the client is stubbed.
-import { vi } from 'vitest';
-import { runUpdateGuidance } from '../../src/client/update-guidance.js';
-import { Ledger } from '../../src/controller/ledger.js';
-import { newJobId } from '../../src/client/http.js';
-
 describe('runUpdateGuidance (action body: --job, node resolution, exit codes)', () => {
   function fixtures(): { ledgerPath: string; jobId: string } {
     const dir = mkdtempSync(join(tmpdir(), 'axon-ug-'));

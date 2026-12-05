@@ -799,8 +799,8 @@ describe('tool dispatch by name (D3)', () => {
       'call get_guidance when you enter a new area of the codebase or before resuming after a long shell loop',
     );
     expect(seen[0].messages[0].content).toContain('Each get_guidance read consumes a harness step and a full-context request');
-    expect(seen[0].messages[0].content).toContain('The latest get_guidance result REPLACES all earlier standing guidance');
-    expect(seen[0].messages[0].content).toContain('`no standing guidance.` means the guidance was withdrawn');
+    expect(seen[0].messages[0].content).toContain('The latest get_guidance result replaces all earlier standing guidance');
+    expect(seen[0].messages[0].content).toContain('`no standing guidance.` means no guidance is in force');
   });
 
   it('the flag-off system prompt stays byte-identical to SYSTEM_PROMPT (invariant 5)', async () => {
@@ -820,8 +820,9 @@ describe('tool dispatch by name (D3)', () => {
     expect(desc).toContain('NOT cheap');
     expect(desc).toContain('new area of the codebase');
     expect(desc).toContain('long shell loop');
-    expect(desc).toContain('The latest result REPLACES all earlier standing guidance');
-    expect(desc).toContain('`no standing guidance.` means the guidance was withdrawn');
+    expect(desc).toContain('The latest result replaces all earlier standing guidance');
+    expect(desc).toContain('`no standing guidance.` means no guidance is in force');
+    expect(desc).toContain('standing guidance unchanged (revision N).` result means what you last read still applies');
   });
 
   it('flag-dependent harness version constants are pinned (D8)', () => {

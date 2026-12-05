@@ -153,6 +153,7 @@ npx axon dispatch --node node-01 --repo git@github.com:your-org/your-repo.git \
 npx axon status   --job <job_id>
 npx axon artifact --job <job_id> -o patch.diff
 npx axon metrics  --node node-01
+```
 
 Update standing guidance on a running job (flag-on nodes; the update is
 **stored**, not guaranteed read):
@@ -198,7 +199,7 @@ To run an Axon worker on a dedicated Android device via Termux:
 | POST | `/jobs/:id/guidance` | Push updated standing guidance to a running job (flag-on nodes; 400/409/202 contract — invalid JSON, missing content-type, or oversized bodies are answered by Fastify at the transport layer: 400/415/413) |
 | GET | `/jobs/:id/artifact?id=` | Fetch an artifact such as `patch.diff` |
 
-A `409` covers both a job that never existed and one that already settled — use `GET /jobs/:id` to tell them apart.
+On `POST /jobs/:id/guidance`, a `409` covers both a job that never existed and one that already settled — use `GET /jobs/:id` to tell them apart.
 
 The contract lives in [`src/contract/schema.ts`](src/contract/schema.ts)
 (`CONTRACT_VERSION = 3`).

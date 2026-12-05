@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { describeExtraSystemPrompt } from '../src/worker.js';
-
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describeExtraSystemPrompt, startWorker } from '../src/worker.js';
+import { GuidanceStore } from '../src/service/guidance-store.js';
 describe('describeExtraSystemPrompt', () => {
   it('reports presence with a byte count', () => {
     expect(describeExtraSystemPrompt({ extraSystemPrompt: 'HOUSE RULES' })).toBe('set (11 bytes)');
@@ -28,25 +31,24 @@ describe('describeExtraSystemPrompt', () => {
   });
 });
 
-// --- startWorker wiring: ONE GuidanceStore instance shared by executor, pool
-// and server (Opus T4 stage-close fold m3). vi.mock counts constructions: a
-// second instance (or a dropped wiring) would make this fail.
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { vi, afterEach } from 'vitest';
 
+// --- startWorker wiring: the pool and the server must hit the SAME
+// GuidanceStore instance (Opus T4 fold m2/m3). vi.mock replaces the store with
+// a spy-recording class; behavioral proof: submit via HTTP -> open() spy fires
+// on the single constructed instance (pool leg); push via HTTP -> update()
+// spy fires on it (server leg). The executor leg (store -> adapter reader) is
+// covered by tests/executor/local.test.ts.
 vi.mock('../src/service/guidance-store.js', () => {
-  const constructed: unknown[] = [];
-  class GuidanceStore {
+  const constructed: GuidanceStoreType[] = [];
+  class MockGuidanceStore {
     static constructed = constructed;
-    constructor() { constructed.push(this); }
-    open(): void {}
-    update(): number | null { return null; }
-    read(): undefined { return undefined; }
-    close(): void {}
+    open = vi.fn();
+    update = vi.fn((): number | null => null);
+    read = vi.fn((): undefined => undefined);
+    close = vi.fn();
+    constructor() { constructed.push(this as unknown as GuidanceStoreType); }
   }
-  return { GuidanceStore };
+  return { GuidanceStore: MockGuidanceStore };
 });
 
 describe('startWorker guidance wiring', () => {
@@ -68,34 +70,58 @@ describe('startWorker guidance wiring', () => {
     mkdirSync(join(home, 'repo'), { recursive: true });
   }
 
-  afterEach(() => { vi.unstubAllEnvs(); });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    if (home) rmSync(home, { recursive: true, force: true });
+    home = '';
+  });
 
-  it('flag ON: exactly ONE GuidanceStore instance is constructed for the whole worker', async () => {
+  it('flag ON: ONE store instance; pool submit hits open(), server push hits update()', async () => {
     writeConfig(true);
     vi.stubEnv('AXON_EXECUTOR', 'fake');
     vi.stubEnv('AXON_WIRE_TOKEN', 'tok');
-    const { startWorker } = await import('../src/worker.js');
-    const { GuidanceStore } = await import('../src/service/guidance-store.js') as typeof import('../src/service/guidance-store.js') & { constructed?: unknown[] };
     const app = await startWorker(configPath, 0);
     try {
-      const constructed = (GuidanceStore as unknown as { constructed: unknown[] }).constructed;
-      expect(constructed).toHaveLength(1);
+      expect(GuidanceStore.constructed).toHaveLength(1);
+      const instance = GuidanceStore.constructed[0] as unknown as {
+        open: ReturnType<typeof vi.fn>;
+        update: ReturnType<typeof vi.fn>;
+      };
+      const res = await app.inject({
+        method: 'POST', url: '/jobs',
+        headers: { authorization: 'Bearer tok' },
+        payload: {
+          contract_version: 3, job_id: '3f1a6b8e-0000-4000-8000-0000000000e1',
+          repo: 'repo', ref: 'main', goal: 'g', context: [],
+          constraints: { max_harness_steps: 2, timeout_seconds: 30, max_spend_usd: 1 },
+          output: 'report',
+        },
+      });
+      expect([202, 400]).toContain(res.statusCode); // accepted (202) proves admission
+      // POOL leg: the submit path called open() on THE constructed instance.
+      expect(instance.open).toHaveBeenCalledTimes(1);
+      expect(instance.open.mock.calls[0][0]).toBe('3f1a6b8e-0000-4000-8000-0000000000e1');
+      // SERVER leg: a push reaches update() on the SAME instance (409 or 202 —
+      // the fake executor may have settled already; either way update() ran).
+      await app.inject({
+        method: 'POST', url: '/jobs/3f1a6b8e-0000-4000-8000-0000000000e1/guidance',
+        headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
+        payload: { guidance: [{ text: 'mid-job' }] },
+      });
+      expect(instance.update).toHaveBeenCalled();
     } finally {
       await app.close();
     }
   });
 
-  it('flag OFF: no GuidanceStore is constructed (delta from prior tests)', async () => {
+  it('flag OFF: no GuidanceStore is constructed (delta)', async () => {
     writeConfig(false);
     vi.stubEnv('AXON_EXECUTOR', 'fake');
     vi.stubEnv('AXON_WIRE_TOKEN', 'tok');
-    const { startWorker } = await import('../src/worker.js');
-    const { GuidanceStore } = await import('../src/service/guidance-store.js') as typeof import('../src/service/guidance-store.js') & { constructed?: unknown[] };
-    const constructed = (GuidanceStore as unknown as { constructed: unknown[] }).constructed;
-    const before = constructed.length;
+    const before = GuidanceStore.constructed.length;
     const app = await startWorker(configPath, 0);
     try {
-      expect(constructed).toHaveLength(before);
+      expect(GuidanceStore.constructed).toHaveLength(before);
     } finally {
       await app.close();
     }
