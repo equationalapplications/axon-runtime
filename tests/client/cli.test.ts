@@ -1,3 +1,7 @@
+// Coverage scope: the update-guidance ARG PARSER only (D10 owner amendment).
+// The cli.ts action wiring (ledger lookup, client call, exit codes) is not
+// exercised here — see the Task 8 T1.5 review fold note; mocking the action is
+// a documented follow-up, not part of plan Task 8.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
